@@ -1,5 +1,5 @@
-import { router, type Href } from 'expo-router';
-import { useState } from 'react';
+import { router, useFocusEffect, type Href } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AppScreen } from '@/components/app-screen';
@@ -9,6 +9,7 @@ import type { Palette } from '@/constants/colors';
 import { useAppearance, useThemedStyles } from '@/context/appearance';
 import { useAuth } from '@/context/auth';
 import { orderStages } from '@/data/order-stages';
+import { refreshNewUpdateCount, useNewUpdateCount } from '@/data/updates-api';
 
 const stageIcons: Record<string, IconName> = {
   'to-pay': 'wallet', 'to-ship': 'package', 'to-receive': 'truck', received: 'check',
@@ -35,6 +36,10 @@ export default function AccountScreen() {
       setSigningOut(false);
     }
   }
+  // New order updates: checked again each time Account is opened
+  const newUpdates = useNewUpdateCount(user?.id);
+  const userId = user?.id;
+  useFocusEffect(useCallback(() => { refreshNewUpdateCount(userId); }, [userId]));
   const appearanceLabel = mode === 'system' ? 'Device settings' : mode === 'dark' ? 'Dark mode' : 'Light mode';
 
   return (
@@ -103,6 +108,10 @@ export default function AccountScreen() {
           <View style={styles.group}>
             <Text style={styles.groupLabel} accessibilityRole="header">Shopping</Text>
             <View style={styles.card}>
+              <MenuRow icon="bell" label="Order updates" href="/updates"
+                detail={newUpdates > 0 ? `${newUpdates} new ${newUpdates === 1 ? 'update' : 'updates'}` : 'Payments, deliveries and returns'}
+                highlight={newUpdates > 0} />
+              <View style={styles.divider} />
               <MenuRow icon="heart" label="Wishlist" href="/wishlist" />
               <View style={styles.divider} />
               <MenuRow icon="star" label="Reviews" href="/reviews" />
@@ -148,12 +157,13 @@ export default function AccountScreen() {
   );
 }
 
-function MenuRow({ icon, label, detail, href }: { icon: IconName; label: string; detail?: string; href: Href }) {
+// highlight: the detail is news (e.g. "2 new updates"), so it's shown in the link colour
+function MenuRow({ icon, label, detail, href, highlight = false }: { icon: IconName; label: string; detail?: string; href: Href; highlight?: boolean }) {
   const styles = useThemedStyles(createStyles);
   const { colors } = useAppearance();
   return <Pressable onPress={() => router.push(href)} accessibilityRole="button" style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
     <View style={styles.rowIcon}><Icon name={icon} size={21} color={colors.link} /></View>
-    <View style={styles.copy}><Text style={styles.rowLabel}>{label}</Text>{detail && <Text style={styles.detail}>{detail}</Text>}</View>
+    <View style={styles.copy}><Text style={styles.rowLabel}>{label}</Text>{detail && <Text style={[styles.detail, highlight && styles.detailNew]}>{detail}</Text>}</View>
     <Icon name="chevron" size={20} color={colors.textMuted} />
   </Pressable>;
 }
@@ -186,6 +196,7 @@ const createStyles = (colors: Palette) => StyleSheet.create({
   orderIcon: { height: 32, justifyContent: 'center' },
   orderLabel: { color: colors.text, fontSize: 14, lineHeight: 21, textAlign: 'center' },
   detail: { color: colors.textMuted, fontSize: 14, lineHeight: 21 },
+  detailNew: { color: colors.link, fontWeight: '600' },
   group: { gap: 12 },
   groupLabel: { color: colors.text, fontSize: 20, lineHeight: 28, fontWeight: '600', marginLeft: 4 },
   row: { minHeight: 64, paddingHorizontal: 20, paddingVertical: 16, flexDirection: 'row', alignItems: 'center', gap: 16 },

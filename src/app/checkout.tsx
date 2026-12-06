@@ -535,7 +535,8 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     color: AppColors.text,
   },
   placeOrder: {
-    height: 50,
+    minHeight: 50, // grows with large phone text
+    paddingVertical: 10,
     minWidth: 150,
     paddingHorizontal: 28,
     borderRadius: 25,
@@ -547,6 +548,7 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     backgroundColor: AppColors.primaryPressed,
   },
   placeOrderText: {
+    textAlign: 'center', // stays centred if it wraps onto two lines
     fontSize: 16,
     fontWeight: '700',
     color: AppColors.white,

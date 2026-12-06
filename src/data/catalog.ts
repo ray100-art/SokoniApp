@@ -309,7 +309,11 @@ const collectionProducts: Omit<Product, 'image'>[] = [...photoCollection, ...bur
   rating: 0, reviewCount: 0, sold: 0, stock: 0, freeShipping: false,
 }));
 
+// Ratings show real reviews only, and these samples have none, so every
+// product says "No reviews yet" (the numbers above are just placeholders).
 export const products: Product[] = [...productData, ...collectionProducts].map((product) => ({
   ...product,
+  rating: 0,
+  reviewCount: 0,
   image: productPhotos[product.id],
 }));

@@ -134,9 +134,10 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     fontSize: 24,
     color: AppColors.text,
   },
+  // minHeight, not height: with large phone text the box grows instead of cutting the text off
   searchBox: {
     flex: 1,
-    height: 48,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -148,7 +149,9 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
   },
   input: {
     flex: 1,
-    height: '100%',
+    minWidth: 0, // with large text, shrink so the clear button stays inside
+    alignSelf: 'stretch',
+    paddingVertical: 10,
     fontSize: 16,
     color: AppColors.text,
     outlineWidth: 0, // web only: the green border already shows it's focused

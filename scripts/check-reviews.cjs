@@ -14,6 +14,6 @@ assert.equal(calls[0].args.p_body,'Good quality product.');assert.equal(calls[0]
 error={message:'This purchase has already been reviewed'};
 await assert.rejects(api.submitReview('42',4,'Good quality product.'),/already been reviewed/);
 error={message:'network failure'};
-await assert.rejects(api.getProductReviews('p1'));
+await assert.rejects(api.getProductReviewPage('p1'),/Could not load customer reviews/);
 console.log('PASS: rating and text boundaries, purchase ID, payload trimming, duplicate and network handling');
 })().catch(e=>{console.error(e);process.exitCode=1;});

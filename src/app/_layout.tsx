@@ -54,6 +54,7 @@ function RootNavigator() {
       <Stack.Protected guard={isSignedIn || isLoading} redirectTo="/login">
         <Stack.Screen name="checkout" />
         <Stack.Screen name="orders" />
+        <Stack.Screen name="updates" />
         <Stack.Screen name="returns" />
         <Stack.Screen name="reviews" />
         <Stack.Screen name="wishlist" />

@@ -3,6 +3,7 @@
 //
 //   Headline         ordered value, big, compared with the period before;
 //                    below it, quieter: orders, average order, cancelled
+//                    and refunded
 //   Chart            ordered value (or number of orders) per day or week, as
 //                    bars. Point at or tap a bar to read its numbers; "Show as
 //                    table" lists them all
@@ -95,8 +96,9 @@ export function SalesReportBody({ report, error, isRefreshing }: { report: Sales
       <StatusBreakdown report={report} />
       <BestSellers report={report} />
       <Text style={styles.muted}>
-        Ordered value is every order that isn’t cancelled, delivery included. It isn’t money received:
-        payments aren’t connected yet, and refunds aren’t taken off.
+        {report.refunded
+          ? 'Ordered value is every order that isn’t cancelled or refunded, delivery included, on the day it was placed. It isn’t money received: it includes orders still waiting to be paid.'
+          : 'Ordered value is every order that isn’t cancelled, delivery included. It isn’t money received, and refunds aren’t taken off yet: run 23_ratings_refunds_cards.sql in Supabase for that.'}
       </Text>
     </>
   );
@@ -111,7 +113,7 @@ type SmallFigure = { label: string; value: string; note: string };
 function Headline({ report }: { report: SalesReport }) {
   const styles = useAdminStyles(createStyles);
   const { contentWidth, largeText } = useAdminLayout();
-  const { totals, previous, cancelled, period } = report;
+  const { totals, previous, cancelled, refunded, period } = report;
   const average = totals.orders > 0 ? Math.round(totals.value / totals.orders) : 0;
   const averageBefore = previous.orders > 0 ? Math.round(previous.value / previous.orders) : 0;
   const change = changeText(totals.value, previous.value, period);
@@ -126,9 +128,14 @@ function Headline({ report }: { report: SalesReport }) {
       label: 'Cancelled', value: formatPrice(cancelled.value),
       note: cancelled.orders > 0 ? `${plural(cancelled.orders, 'order', 'orders')}, not counted above` : 'No orders cancelled',
     },
+    ...(refunded ? [{
+      label: 'Refunded', value: formatPrice(refunded.value),
+      note: refunded.orders > 0 ? `${plural(refunded.orders, 'order', 'orders')}, not counted above` : 'No orders refunded',
+    }] : []),
   ];
-  // Side by side where each gets a fair width; on phones, one line each
-  const sideBySide = !largeText && contentWidth >= 600;
+  // Side by side where each gets a fair width (four need more room than
+  // three); on phones, one line each
+  const sideBySide = !largeText && contentWidth >= (figures.length > 3 ? 760 : 600);
 
   return (
     <Panel>

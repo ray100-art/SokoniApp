@@ -38,6 +38,7 @@ const icons = {
   add: { ios: 'plus', android: 'add', web: 'add' },
   edit: { ios: 'pencil', android: 'edit', web: 'edit' },
   chart: { ios: 'chart.bar', android: 'bar_chart', web: 'bar_chart' },
+  bell: { ios: 'bell', android: 'notifications', web: 'notifications' },
 } as const;
 
 export type IconName = keyof typeof icons;

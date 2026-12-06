@@ -187,9 +187,9 @@ export function parseDayRange(from?: string, to?: string): DayRange | null {
 // Reports
 // ---------------------------------------------------------------------------
 // Worked out by admin_sales_report (supabase/18_search_and_sales.sql, with
-// more added by 19_reports.sql): every order that isn't cancelled, at its
-// total (delivery included), on the day it was placed in Nairobi. Ordered
-// value, not money received.
+// more added by 19_reports.sql and 23_ratings_refunds_cards.sql): every order
+// that isn't cancelled or refunded, at its total (delivery included), on the
+// day it was placed in Nairobi. Ordered value, not money received.
 
 export type SalesPeriod = '7d' | '30d' | '12w';
 
@@ -218,6 +218,9 @@ export type SalesReport = {
   totals: { orders: number; value: number; units: number };
   previous: { orders: number; value: number };
   cancelled: { orders: number; value: number };
+  // Refunded orders placed in the period (null until 23_ratings_refunds_cards.sql
+  // has been run: until then refunds are still counted as sales)
+  refunded: { orders: number; value: number } | null;
   bestSellers: BestSeller[]; // most pieces first
   // The parts below come from 19_reports.sql; null until it has been run
   bestByValue: BestSeller[] | null; // most value first: a list of its own, not bestSellers re-sorted
@@ -235,6 +238,7 @@ type SalesReportJson = {
   totals: { orders: number; value: number; units: number };
   previous: { orders: number; value: number };
   cancelled: { orders: number; value: number };
+  refunded?: { orders: number; value: number };
   best_sellers: BestSellerJson[];
   best_by_value?: BestSellerJson[];
   statuses?: { status: DbOrderStatus; orders: number; value: number }[];
@@ -259,6 +263,7 @@ export async function getSalesReport(period: SalesPeriod): Promise<SalesReport> 
     totals: { orders: r.totals.orders, value: Number(r.totals.value), units: r.totals.units },
     previous: { orders: r.previous.orders, value: Number(r.previous.value) },
     cancelled: { orders: r.cancelled.orders, value: Number(r.cancelled.value) },
+    refunded: r.refunded ? { orders: r.refunded.orders, value: Number(r.refunded.value) } : null,
     bestSellers: r.best_sellers.map(toBestSeller),
     bestByValue: r.best_by_value ? r.best_by_value.map(toBestSeller) : null,
     statuses: r.statuses ? r.statuses.map((s) => ({ status: s.status, orders: s.orders, value: Number(s.value) })) : null,

@@ -1,5 +1,5 @@
 // Checks the shop's database rules without touching the real database:
-// loads every migration (01-22) into a throwaway in-memory Postgres and tries
+// loads every migration (01-24) into a throwaway in-memory Postgres and tries
 // the admin features as an admin, as customers, and as a signed-out visitor.
 // Run with: node scripts/check-admin-sql.mjs
 import assert from 'node:assert/strict';
@@ -385,10 +385,12 @@ const cancelledToday = await placeWithPhone('0700000002', [{ product_id: 'p3', q
 await setStatus(cancelledToday.id, 'cancelled', 'Changed my mind');
 
 // The same numbers worked out another way, straight from the orders
+// A sale is an order that isn't cancelled, and since file 23 isn't refunded either
+const notRefunded = (alias) => `not exists (select 1 from public.return_requests r where r.order_id = ${alias}.id and r.status = 'refunded')`;
 const nairobiToday = (await one(`select (now() at time zone 'Africa/Nairobi')::date::text as d`)).d;
 const expected = async (fromDays, toDays) => (await one(`
-  select count(*)::int as orders, coalesce(sum(total), 0)::int as value from public.orders
-  where status <> 'cancelled'
+  select count(*)::int as orders, coalesce(sum(total), 0)::int as value from public.orders o
+  where status <> 'cancelled' and ${notRefunded('o')}
     and (created_at at time zone 'Africa/Nairobi')::date between $1::date - $2::int and $1::date - $3::int`,
   [nairobiToday, fromDays, toDays]));
 
@@ -412,7 +414,7 @@ assert.ok(week.cancelled.orders >= 1 && week.cancelled.value >= cancelledTotal);
 // Best sellers: units from this period's orders only, most first
 const units = await one(`
   select coalesce(sum(oi.quantity), 0)::int as n from public.order_items oi join public.orders o on o.id = oi.order_id
-  where o.status <> 'cancelled' and (o.created_at at time zone 'Africa/Nairobi')::date >= $1::date - 6`, [nairobiToday]);
+  where o.status <> 'cancelled' and ${notRefunded('o')} and (o.created_at at time zone 'Africa/Nairobi')::date >= $1::date - 6`, [nairobiToday]);
 assert.equal(week.totals.units, units.n);
 assert.ok(week.best_sellers.length > 0 && week.best_sellers.length <= 10);
 for (let i = 1; i < week.best_sellers.length; i++) assert.ok(week.best_sellers[i - 1].units >= week.best_sellers[i].units);
@@ -447,10 +449,11 @@ assert.equal(week.statuses.reduce((sum, s) => sum + s.orders, 0), placedThisWeek
 assert.equal(week.statuses.reduce((sum, s) => sum + s.value, 0), placedThisWeek.value);
 const cancelledRow = week.statuses.find((s) => s.status === 'cancelled');
 assert.deepEqual({ orders: cancelledRow.orders, value: cancelledRow.value }, week.cancelled, 'same cancelled numbers as the summary');
-// Without cancelled ones, the statuses are the sales figures
+// Without cancelled and refunded ones, the statuses are the sales figures
+// (a refunded order is still Delivered in the statuses)
 const notCancelled = week.statuses.filter((s) => s.status !== 'cancelled');
-assert.equal(notCancelled.reduce((sum, s) => sum + s.orders, 0), week.totals.orders);
-assert.equal(notCancelled.reduce((sum, s) => sum + s.value, 0), week.totals.value);
+assert.equal(notCancelled.reduce((sum, s) => sum + s.orders, 0) - week.refunded.orders, week.totals.orders);
+assert.equal(notCancelled.reduce((sum, s) => sum + s.value, 0) - week.refunded.value, week.totals.value);
 
 // Best by value is its own ranking: most value first, and a product with few
 // pieces but a high price can lead it. p1 (8,499 each) beats p3 (cheap, many).
@@ -463,7 +466,7 @@ for (let i = 1; i < ranked.best_by_value.length; i++) {
 const topByValue = await one(`
   select oi.product_id, sum(oi.quantity * oi.price)::int as value
   from public.order_items oi join public.orders o on o.id = oi.order_id
-  where o.status <> 'cancelled' and (o.created_at at time zone 'Africa/Nairobi')::date >= $1::date - 6
+  where o.status <> 'cancelled' and ${notRefunded('o')} and (o.created_at at time zone 'Africa/Nairobi')::date >= $1::date - 6
   group by oi.product_id order by value desc limit 1`, [nairobiToday]);
 assert.equal(ranked.best_by_value[0].product_id, topByValue.product_id);
 assert.equal(ranked.best_by_value[0].value, topByValue.value);
@@ -770,4 +773,60 @@ assert.equal(await orderStatus(oldOnPhone.id), 'cancelled');
 assert.equal((await one('select public.expire_unpaid_orders() as n')).n, 0, 'nothing left to cancel');
 await as(ADMIN, 'select public.admin_set_mpesa_enabled(false)');
 
-console.log('PASS: admin-only access, oldest-first readiness, status rules, stock counts, product edits, returns, stock history, dashboard (Nairobi time), shipping lock, adding and editing products, photo uploads, phone search, sales report, orders by status, best sellers by value, order timeline, editing reviews, review pages, wishlist prices, M-Pesa payments, unpaid orders');
+// ---------------------------------------------------------------------------
+// 23. Ratings from real reviews, refunds in reports, no cards while M-Pesa is on
+// ---------------------------------------------------------------------------
+// Every product's rating and count come from its real reviews: none means 0
+const ratingMismatches = await rows(`
+  select p.id from public.products p
+  where p.review_count <> (select count(*) from public.product_reviews r where r.product_id = p.id)
+     or p.rating <> coalesce((select round(avg(r.rating), 1) from public.product_reviews r where r.product_id = p.id), 0)`);
+assert.deepEqual(ratingMismatches, [], 'no made-up ratings are left');
+assert.deepEqual(await one(`select rating::float as rating, review_count from public.products where id = 'p1'`), { rating: 0, review_count: 0 },
+  'a sample product with no real reviews has no rating');
+
+// Refunds: the refunded return from section 15 is its own line, and not a sale
+const refundedOrders = await one(`
+  select count(*)::int as orders, coalesce(sum(o.total), 0)::int as value
+  from public.orders o join public.return_requests r on r.order_id = o.id and r.status = 'refunded'
+  where o.status <> 'cancelled' and (o.created_at at time zone 'Africa/Nairobi')::date >= $1::date - 29`, [nairobiToday]);
+assert.ok(refundedOrders.orders >= 1, 'the test has a refunded order to look at');
+const refundMonth = await report('30d');
+assert.deepEqual(refundMonth.refunded, refundedOrders);
+assert.deepEqual({ orders: refundMonth.totals.orders, value: refundMonth.totals.value }, await expected(29, 0));
+
+// Cards: refused while M-Pesa is on, as before while it's off
+const cardOrder = (uid) => as(uid,
+  `select status from public.place_order($1::jsonb, 'standard', 'card', 'Test Person', '0712345678', 'Nairobi', 'Moi Avenue 12')`,
+  [JSON.stringify([{ product_id: 'p4', quantity: 1 }])]);
+await roomForOrders();
+await as(ADMIN, 'select public.admin_set_mpesa_enabled(true)');
+const ordersBeforeCard = (await one('select count(*)::int as n from public.orders')).n;
+await assert.rejects(cardOrder(ANN), /Card payments aren't available yet/);
+assert.equal((await one('select count(*)::int as n from public.orders')).n, ordersBeforeCard, 'nothing was saved');
+await as(ADMIN, 'select public.admin_set_mpesa_enabled(false)');
+assert.equal((await cardOrder(ANN))[0].status, 'processing');
+
+// ---------------------------------------------------------------------------
+// 24. Order updates for shoppers
+// ---------------------------------------------------------------------------
+const updatesOf = (uid) => as(uid, 'select * from public.get_my_order_updates()');
+await assert.rejects(as(null, 'select * from public.get_my_order_updates()'), /permission denied/);
+const annUpdates = await updatesOf(ANN);
+assert.deepEqual(Object.keys(annUpdates[0]).sort(), ['changed_at', 'from_status', 'kind', 'order_number', 'to_status'], 'no notes, no staff');
+for (let i = 1; i < annUpdates.length; i++) assert.ok(annUpdates[i - 1].changed_at >= annUpdates[i].changed_at, 'newest first');
+const annNumbers = new Set((await rows('select order_number from public.orders where user_id = $1', [ANN])).map((r) => r.order_number));
+assert.ok(annUpdates.every((u) => annNumbers.has(u.order_number)), 'only her own orders');
+assert.ok(annUpdates.some((u) => u.kind === 'return' && u.to_status === 'refunded' && u.order_number === o1.order_number), 'the refund is listed');
+assert.ok(annUpdates.some((u) => u.kind === 'order' && u.to_status === 'cancelled' && u.order_number === mine.order_number), 'her own cancel is listed');
+const expectedAnn = (await one(`
+  select count(*)::int as n from (
+    select e.id from public.order_events e join public.orders o on o.id = e.order_id where o.user_id = $1
+    union all
+    select e.id from public.return_events e join public.return_requests r on r.id = e.return_id where r.user_id = $1) x`, [ANN])).n;
+assert.equal(annUpdates.length, Math.min(expectedAnn, 50));
+// Old updates (over 90 days) drop off
+await rows(`update public.order_events set created_at = now() - interval '91 days' where order_id = $1`, [mine.id]);
+assert.ok(!(await updatesOf(ANN)).some((u) => u.order_number === mine.order_number && u.kind === 'order'));
+
+console.log('PASS: admin-only access, oldest-first readiness, status rules, stock counts, product edits, returns, stock history, dashboard (Nairobi time), shipping lock, adding and editing products, photo uploads, phone search, sales report, orders by status, best sellers by value, order timeline, editing reviews, review pages, wishlist prices, M-Pesa payments, unpaid orders, real ratings, refunds in reports, no cards while M-Pesa is on, order updates');

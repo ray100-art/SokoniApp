@@ -97,8 +97,11 @@ export function OrDivider() {
 }
 
 const createStyles = (AppColors: Palette) => StyleSheet.create({
+  // minHeight, not height: with large phone text the buttons grow instead of cutting the text off
   primary: {
-    height: 52,
+    minHeight: 52,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
     borderRadius: 12,
     backgroundColor: AppColors.primary,
     alignItems: 'center',
@@ -111,13 +114,16 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     opacity: 0.5,
   },
   primaryText: {
+    textAlign: 'center', // stays centred if it wraps onto two lines
     color: AppColors.white,
     fontSize: 16,
     fontWeight: '600',
   },
 
   google: {
-    height: 52,
+    minHeight: 52,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

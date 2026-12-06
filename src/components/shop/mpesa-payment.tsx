@@ -260,9 +260,9 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
   },
   pressed: { opacity: 0.7 },
   button: {
-    height: 50, borderRadius: 25, backgroundColor: AppColors.primary,
+    minHeight: 50, paddingVertical: 10, borderRadius: 25, backgroundColor: AppColors.primary, // grows with large text
     alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24,
   },
   buttonPressed: { backgroundColor: AppColors.primaryPressed },
-  buttonText: { fontSize: 16, fontWeight: '700', color: AppColors.white },
+  buttonText: { fontSize: 16, fontWeight: '700', color: AppColors.white, textAlign: 'center' },
 });

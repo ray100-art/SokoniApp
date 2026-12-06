@@ -1,12 +1,16 @@
 import { Tabs, TabList, TabSlot, TabTrigger } from 'expo-router/ui';
 
 import { WebTabButton as TabButton, WebTopBar as TopBar } from '@/components/web-tab-bar';
+import { useAuth } from '@/context/auth';
 import { useCart } from '@/context/cart';
+import { useNewUpdateCount } from '@/data/updates-api';
 
 // The web tab bar: a white bar across the top with the Sokoni name and the tabs.
 // The phone version is in app-tabs.tsx.
 export default function AppTabs() {
   const { itemCount } = useCart();
+  const { user } = useAuth();
+  const newUpdates = useNewUpdateCount(user?.id); // new order updates
 
   return (
     <Tabs>
@@ -25,7 +29,7 @@ export default function AppTabs() {
             <TabButton>{itemCount > 0 ? `Cart (${itemCount})` : 'Cart'}</TabButton>
           </TabTrigger>
           <TabTrigger name="profile" href="/profile" asChild>
-            <TabButton>Account</TabButton>
+            <TabButton>{newUpdates > 0 ? `Account (${newUpdates} new)` : 'Account'}</TabButton>
           </TabTrigger>
         </TopBar>
       </TabList>

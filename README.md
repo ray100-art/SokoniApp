@@ -115,17 +115,17 @@ The app has admin screens for running the shop: an overview of what needs doing,
 - **Refunded** only records that you've sent the money back. The app never sends money itself: refund M-Pesa payments from your M-Pesa business account (the receipt number is in the order's history).
 - **Search orders** by order number, customer name or phone. A phone search finds the order however the number was typed: `0712 345 678`, `+254712345678` and `712345678` all find the same orders.
 - **Reports**: **More → Reports**, or **Reports** next to Today on the Overview. Pick the last 7 days, 30 days or 12 weeks to see:
-  - the ordered value, how it compares with the period before, and the number of orders, average order and cancelled value;
+  - the ordered value, how it compares with the period before, and the number of orders, average order, and cancelled and refunded value;
   - ordered value or number of orders per day (or per week). Point at or tap a bar for its numbers, or use **Show as table**;
   - **Orders by status**: the orders placed in the period, by where they stand now, cancelled ones included. Tap a status, or **View orders**, to open those orders in Orders. The list then shows only orders placed on those days, with a chip such as "Placed 29 Nov – 5 Dec"; tap its cross to see every day again;
   - **Best sellers**, by pieces or by order value, with how many units customers are still owed.
 
-  Ordered value counts every order that isn't cancelled, at its total including delivery, on the day it was placed (Nairobi time). It's not money received: it includes orders that are still awaiting payment, and refunds aren't taken off.
+  Ordered value counts every order that isn't cancelled or refunded, at its total including delivery, on the day it was placed (Nairobi time). It's not money received: it includes orders that are still awaiting payment. (Refunds are taken off once `23` has run; see "Star ratings, refunds and cards" below.)
 - Notes you add to orders and returns are for staff only. Customers see the new status, not your notes.
 
 ### Checking the SQL
 
-`node scripts/check-admin-sql.mjs` runs migrations `01`–`22` in a temporary in-memory database and tests the admin rules: who can act, stock maths, ready-to-ship, order and return status changes, adding and editing products, phone search, the sales report and orders by status. It also tests the shopper features from `20` (order timelines, editing reviews, review pages and wishlist prices) the M-Pesa rules from `21` and cancelling unpaid orders from `22`. It doesn't touch your real Supabase project.
+`node scripts/check-admin-sql.mjs` runs migrations `01`–`24` in a temporary in-memory database and tests the admin rules: who can act, stock maths, ready-to-ship, order and return status changes, adding and editing products, phone search, the sales report and orders by status. It also tests the shopper features from `20` (order timelines, editing reviews, review pages and wishlist prices) the M-Pesa rules from `21`, cancelling unpaid orders from `22`, the ratings, refunds and card rules from `23`, and order updates from `24`. It doesn't touch your real Supabase project.
 
 `node scripts/check-payments.mjs` runs the `payments` Edge Function against the same kind of temporary database, with a pretend Safaricom: sending a request, a paid answer, a cancelled one, a wrong callback key and a slow answer. It never contacts Safaricom.
 
@@ -199,7 +199,7 @@ If nothing arrives, open **Edge Functions → payments → Logs**. A missing set
 - While a request is still waiting on the phone, a new one can't be sent for a minute. One order can have at most 5 requests an hour. Orders up to KSh 250,000 can be paid (M-Pesa's own limit).
 - Awaiting payment orders hold their stock like any other order. See "Unpaid orders" below.
 - If an order is cancelled and then paid, it stays cancelled and its admin page says **Cancelled, but paid**: refund the customer from your M-Pesa account, or restore the order.
-- Cards aren't connected to a card provider. While M-Pesa is on, checkout doesn't offer cards; while it's off (test mode), card orders are taken without payment.
+- Cards aren't connected to a card provider. While M-Pesa is on, checkout doesn't offer cards, and once `23` has run the database refuses card orders too. While M-Pesa is off (test mode), card orders are taken without payment.
 
 ## Unpaid orders
 
@@ -216,6 +216,23 @@ select cron.schedule('cancel-unpaid-orders', '0 * * * *', $$select public.expire
 ```
 
 To stop it: `select cron.unschedule('cancel-unpaid-orders');`.
+
+## Star ratings, refunds and cards
+
+Run `supabase/23_ratings_refunds_cards.sql` once in the SQL Editor, after `22`. It:
+
+- **Shows only real ratings.** The sample products came with made-up ratings and review counts. Now every product's stars come from its real reviews, and a product with none says "No reviews yet". If you run `02_seed.sql` again, run `23` again after it.
+- **Takes refunds off Reports.** An order whose return is marked **Refunded** no longer counts as a sale, like a cancelled order. Reports shows the refunded value on its own line.
+- **Refuses card orders while M-Pesa is on**, so nobody can skip paying by choosing card.
+
+## Order updates
+
+Run `supabase/24_order_updates.sql` once in the SQL Editor, after `23`. Then customers see **Account → Order updates**: when an order is paid, shipped, delivered or cancelled, and when a return is approved, declined, received or refunded. Tapping an update opens the order (or Returns).
+
+- The Account tab shows how many updates are new. Opening Order updates clears it.
+- The app checks for new updates when it's opened or brought back to the front, and each time Account is opened.
+- It shows the last 90 days. Your notes on orders and returns are never shown, only the change and its time.
+- These are in-app updates, not phone notifications. Phone (push) notifications and SMS need extra accounts (Expo push with Apple/Google, or an SMS provider) and can be added later.
 
 ## Building the app for the stores
 

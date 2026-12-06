@@ -10,6 +10,8 @@ export const MIGRATIONS = [
   '13_stock_movements.sql', '14_order_admin.sql', '15_returns_admin.sql', '16_ship_lock.sql',
   '17_product_editor.sql', '18_search_and_sales.sql', '19_reports.sql',
   '20_reviews_and_tracking.sql', '21_mpesa_payments.sql', '22_unpaid_orders.sql',
+  '23_ratings_refunds_cards.sql',
+  '24_order_updates.sql',
 ];
 
 export async function createTestDb() {

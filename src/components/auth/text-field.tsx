@@ -101,8 +101,9 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     fontWeight: '600',
     color: AppColors.label,
   },
+  // minHeight, not height: with large phone text the box grows instead of cutting the text off
   box: {
-    height: 52,
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -125,7 +126,9 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
   },
   input: {
     flex: 1,
-    height: '100%',
+    minWidth: 0, // with large text, shrink so "Show" stays inside the box
+    alignSelf: 'stretch', // the whole box height is tappable
+    paddingVertical: 12,
     fontSize: 16,
     color: AppColors.text,
     // On the web the browser draws its own focus ring inside our box: the

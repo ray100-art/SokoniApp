@@ -295,7 +295,8 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
   },
   chip: {
     minWidth: 48,
-    height: 40,
+    minHeight: 40, // grows with large phone text
+    paddingVertical: 8,
     paddingHorizontal: 14,
     borderRadius: 8,
     borderWidth: 1,
@@ -374,7 +375,9 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
   },
   button: {
     flex: 1,
-    height: 50,
+    minHeight: 50, // grows with large phone text
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     borderRadius: 25,
     alignItems: 'center',
     justifyContent: 'center',
@@ -388,6 +391,7 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     backgroundColor: AppColors.primarySoft,
   },
   buttonSecondaryText: {
+    textAlign: 'center', // stays centred if it wraps onto two lines
     fontSize: 16,
     fontWeight: '700',
     color: AppColors.link,
@@ -399,6 +403,7 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     backgroundColor: AppColors.primaryPressed,
   },
   buttonPrimaryText: {
+    textAlign: 'center', // stays centred if it wraps onto two lines
     fontSize: 16,
     fontWeight: '700',
     color: AppColors.white,

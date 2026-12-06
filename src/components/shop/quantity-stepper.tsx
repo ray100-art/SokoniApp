@@ -79,8 +79,8 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     backgroundColor: AppColors.surface,
   },
   button: {
-    width: 36,
-    height: 36,
+    minWidth: 36, // grow with large phone text
+    minHeight: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },

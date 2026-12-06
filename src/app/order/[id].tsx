@@ -247,7 +247,8 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
   },
   button: {
     marginTop: 10,
-    height: 46,
+    minHeight: 46, // grows with large phone text
+    paddingVertical: 10,
     paddingHorizontal: 24,
     borderRadius: 23,
     backgroundColor: AppColors.primary,
@@ -258,6 +259,7 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     backgroundColor: AppColors.primaryPressed,
   },
   buttonText: {
+    textAlign: 'center', // stays centred if it wraps onto two lines
     fontSize: 16,
     fontWeight: '600',
     color: AppColors.white,

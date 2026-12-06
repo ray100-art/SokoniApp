@@ -1,14 +1,19 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 
 import { useAppearance } from '@/context/appearance';
+import { useAuth } from '@/context/auth';
 import { useCart } from '@/context/cart';
+import { useNewUpdateCount } from '@/data/updates-api';
 
-// The phone tab bar: Home, Categories, Cart (with item count) and Account.
+// The phone tab bar: Home, Categories, Cart (with item count) and Account
+// (with how many order updates are new).
 // The web version is in app-tabs.web.tsx.
 export default function AppTabs() {
   const { colors: AppColors } = useAppearance();
 
   const { itemCount } = useCart();
+  const { user } = useAuth();
+  const newUpdates = useNewUpdateCount(user?.id);
 
   return (
     <NativeTabs
@@ -42,6 +47,7 @@ export default function AppTabs() {
           sf={{ default: 'person.crop.circle', selected: 'person.crop.circle.fill' }}
           md="account_circle"
         />
+        <NativeTabs.Trigger.Badge>{newUpdates > 0 ? String(newUpdates) : undefined}</NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
     </NativeTabs>
   );

@@ -168,7 +168,8 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     color: AppColors.textMuted,
   },
   searchBar: {
-    height: 48,
+    minHeight: 48, // grows with large phone text
+    paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
