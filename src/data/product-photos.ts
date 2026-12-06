@@ -4,12 +4,15 @@
 // A bundled photo (require(...)) or a photo from the internet ({ uri })
 import { burstPhotos } from './burst-photos';
 import burstCollection from './burst-collection.json';
+import { morePhotos } from './more-photos';
+import moreProducts from './more-products.json';
 
 export type Photo = number | { uri: string };
 
 // Bundle collection images so the imported catalogue needs no storage upload.
 export const bundledCollectionPhotos: Record<string, Photo> = {
   ...burstPhotos,
+  ...morePhotos,
   'collection/photo01.jpg': require('@/assets/images/products/collection/photo01.jpg'),
   'collection/photo02.jpg': require('@/assets/images/products/collection/photo02.jpg'),
   'collection/photo03.jpg': require('@/assets/images/products/collection/photo03.jpg'),
@@ -46,6 +49,7 @@ export const bundledCollectionPhotos: Record<string, Photo> = {
 
 export const productPhotos: Record<string, Photo> = {
   ...Object.fromEntries(burstCollection.map((product) => [product.id, burstPhotos[product.imagePath]])),
+  ...Object.fromEntries(moreProducts.map((product) => [product.id, morePhotos[product.imagePath]])),
   p1: require('@/assets/images/products/p1.jpg'),
   p2: require('@/assets/images/products/p2.jpg'),
   p3: require('@/assets/images/products/p3.jpg'),

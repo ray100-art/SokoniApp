@@ -7,6 +7,7 @@
 import additionalCategories from './additional-categories.json';
 import photoCollection from './photo-collection.json';
 import burstCollection from './burst-collection.json';
+import moreProducts from './more-products.json';
 import { productPhotos, type Photo } from './product-photos';
 
 export type { Photo } from './product-photos';
@@ -309,9 +310,16 @@ const collectionProducts: Omit<Product, 'image'>[] = [...photoCollection, ...bur
   rating: 0, reviewCount: 0, sold: 0, stock: 0, freeShipping: false,
 }));
 
+// 100 more products (supabase/25_more_products.sql), with prices, stock and options
+const extraProducts: Omit<Product, 'image'>[] = moreProducts.map(({ id, title, categoryId, price, originalPrice, stock, freeShipping, description, options }) => ({
+  id, title, categoryId, price, description, stock, freeShipping, options,
+  originalPrice: originalPrice ?? undefined,
+  rating: 0, reviewCount: 0, sold: 0,
+}));
+
 // Ratings show real reviews only, and these samples have none, so every
 // product says "No reviews yet" (the numbers above are just placeholders).
-export const products: Product[] = [...productData, ...collectionProducts].map((product) => ({
+export const products: Product[] = [...productData, ...collectionProducts, ...extraProducts].map((product) => ({
   ...product,
   rating: 0,
   reviewCount: 0,
