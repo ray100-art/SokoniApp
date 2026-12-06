@@ -47,3 +47,6 @@ __pycache__/
 
 # web build output
 dist-web/
+
+# local signing settings (contain the keystore password)
+credentials.json
