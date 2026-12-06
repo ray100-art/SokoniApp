@@ -1,14 +1,17 @@
 {
   "expo": {
     "name": "Sokoni",
-    "slug": "ReactNativeApp",
+    "slug": "sokoni",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "reactnativeapp",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/images/icon.png"
+      "icon": "./assets/images/icon.png",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -30,14 +33,20 @@
         {
           "backgroundColor": "#FFFFFF",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 120
+          "imageWidth": 120,
+          "dark": {
+            "backgroundColor": "#101914",
+            "image": "./assets/images/splash-icon.png"
+          }
         }
       ],
       "expo-sqlite",
       [
         "expo-image-picker",
         {
-          "photosPermission": "Sokoni opens your photos so you can add a picture to a product you sell."
+          "photosPermission": "Sokoni opens your photos so you can add a picture to a product you sell.",
+          "cameraPermission": false,
+          "microphonePermission": false
         }
       ]
     ],

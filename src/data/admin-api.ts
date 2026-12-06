@@ -408,7 +408,20 @@ export type AdminOrderLine = {
   image?: Photo;
 };
 
-export type OrderEvent = { id: number; from: DbOrderStatus; to: DbOrderStatus; note: string | null; createdAt: Date };
+// byStaff: false when the shop did it by itself (e.g. M-Pesa confirmed a payment)
+export type OrderEvent = { id: number; from: DbOrderStatus; to: DbOrderStatus; note: string | null; byStaff: boolean; createdAt: Date };
+
+// One M-Pesa payment request sent to the customer's phone (see 21_mpesa_payments.sql)
+export type AdminMpesaRequest = {
+  id: string;
+  status: 'sending' | 'pending' | 'paid' | 'failed';
+  phone: string;
+  amount: number;
+  receipt: string | null;
+  resultCode: string | null;
+  resultDesc: string | null;
+  createdAt: Date;
+};
 
 export type AdminOrder = {
   id: string;
@@ -428,7 +441,23 @@ export type AdminOrder = {
   total: number;
   lines: AdminOrderLine[];
   events: OrderEvent[];
+  mpesa: AdminMpesaRequest[]; // oldest first
 };
+
+// An order's M-Pesa requests. Empty when there are none, or when
+// 21_mpesa_payments.sql hasn't been run yet.
+async function getOrderMpesaRequests(orderId: string): Promise<AdminMpesaRequest[]> {
+  const { data, error } = await supabase.from('mpesa_payments').select('*')
+    .eq('order_id', orderId).order('created_at');
+  if (error || !data) return [];
+  return (data as {
+    id: string; status: AdminMpesaRequest['status']; phone: string; amount: number; receipt: string | null;
+    result_code: string | null; result_desc: string | null; created_at: string;
+  }[]).map((row) => ({
+    id: row.id, status: row.status, phone: row.phone, amount: row.amount, receipt: row.receipt,
+    resultCode: row.result_code, resultDesc: row.result_desc, createdAt: new Date(row.created_at),
+  }));
+}
 
 export async function getAdminOrder(orderNumber: string): Promise<AdminOrder | null> {
   const row = check(await supabase
@@ -440,7 +469,7 @@ export async function getAdminOrder(orderNumber: string): Promise<AdminOrder | n
       recipient_name: string; phone: string; town: string; address_details: string;
       delivery_option: string; payment_method: string; subtotal: number; delivery_fee: number; total: number;
       order_items: { id: number; product_id: string; title: string; price: number; quantity: number; options: Record<string, string> | null; image_path: string | null }[];
-      order_events: { id: number; from_status: DbOrderStatus; to_status: DbOrderStatus; note: string | null; created_at: string }[];
+      order_events: { id: number; from_status: DbOrderStatus; to_status: DbOrderStatus; note: string | null; actor: string | null; created_at: string }[];
     };
   if (!row) return null;
 
@@ -462,6 +491,7 @@ export async function getAdminOrder(orderNumber: string): Promise<AdminOrder | n
       image: photoFromPath(item.image_path),
     }));
   const anyShort = lines.some((line) => line.short > 0);
+  const mpesa = row.payment_method === 'mpesa' ? await getOrderMpesaRequests(row.id) : [];
 
   return {
     id: row.id,
@@ -482,7 +512,8 @@ export async function getAdminOrder(orderNumber: string): Promise<AdminOrder | n
     lines,
     events: row.order_events
       .sort((a, b) => a.id - b.id)
-      .map((e) => ({ id: e.id, from: e.from_status, to: e.to_status, note: e.note, createdAt: new Date(e.created_at) })),
+      .map((e) => ({ id: e.id, from: e.from_status, to: e.to_status, note: e.note, byStaff: e.actor !== null, createdAt: new Date(e.created_at) })),
+    mpesa,
   };
 }
 
@@ -884,4 +915,34 @@ export async function getAdminReturn(id: string): Promise<AdminReturn | null> {
 
 export async function setReturnStatus(id: string, status: ReturnStatus, note: string, restock: boolean) {
   check(await supabase.rpc('admin_set_return_status', { p_return_id: id, p_status: status, p_note: note.trim() || null, p_restock: restock }));
+}
+
+// ---------------------------------------------------------------------------
+// Payments
+// ---------------------------------------------------------------------------
+
+// Whether M-Pesa payments are switched on (from 21_mpesa_payments.sql)
+export async function getAdminPaymentSettings(): Promise<{ mpesa: boolean }> {
+  const { data, error } = await supabase.rpc('get_payment_settings');
+  if (error) {
+    throw new Error(error.message.includes('get_payment_settings')
+      ? 'Payments need a database update: run supabase/21_mpesa_payments.sql in the Supabase SQL Editor.'
+      : 'Could not load this. Check your connection and try again.');
+  }
+  return { mpesa: (data as { mpesa?: boolean } | null)?.mpesa === true };
+}
+
+export async function setMpesaEnabled(enabled: boolean) {
+  check(await supabase.rpc('admin_set_mpesa_enabled', { p_enabled: enabled }));
+}
+
+// Cancels every order still awaiting payment after 24 hours (their items go
+// back on sale). Returns how many were cancelled. The same runs on a schedule
+// if one is set up (README: "Unpaid orders").
+export async function expireUnpaidOrders(): Promise<number> {
+  const { data, error } = await supabase.rpc('expire_unpaid_orders');
+  if (error?.code === 'PGRST202') {
+    throw new Error('This needs a database update: run supabase/22_unpaid_orders.sql in the Supabase SQL Editor.');
+  }
+  return check({ data: data as number | null, error }) ?? 0;
 }

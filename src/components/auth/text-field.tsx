@@ -1,5 +1,6 @@
 import { useState, type ReactNode, type Ref } from 'react';
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -111,8 +112,12 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     paddingHorizontal: 16,
     backgroundColor: AppColors.inputBg,
   },
+  // A thicker border shows which box you're typing in. The padding shrinks by
+  // the same 1px so the text doesn't jump.
   boxFocused: {
     borderColor: AppColors.primary,
+    borderWidth: 2,
+    paddingHorizontal: 15,
     backgroundColor: AppColors.surface,
   },
   boxError: {
@@ -123,6 +128,9 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     height: '100%',
     fontSize: 16,
     color: AppColors.text,
+    // On the web the browser draws its own focus ring inside our box: the
+    // box's border above already shows focus, so that ring is switched off.
+    ...Platform.select({ web: { outlineWidth: 0 }, default: {} }),
   },
   toggle: {
     fontSize: 14,

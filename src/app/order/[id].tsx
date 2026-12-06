@@ -11,22 +11,28 @@ import type { Palette } from '@/constants/colors';
 import { useAppearance, useThemedStyles } from '@/context/appearance';
 import { deliveryOptions, paymentMethods } from '@/data/checkout';
 import { BACKORDER_NOTE, backorderedUnits, getOrder, getOrderTimeline } from '@/data/orders-api';
+import { getOrderPayment } from '@/data/payments-api';
 import { getMyReviews, type MyReview } from '@/data/reviews-api';
 import { useFocusedQuery } from '@/hooks/use-focused-query';
 import { useAuth } from '@/context/auth';
+import { CancelUnpaidOrder } from '@/components/shop/cancel-unpaid-order';
+import { MpesaPayment } from '@/components/shop/mpesa-payment';
 import { OrderProgress } from '@/components/shop/order-progress';
 import { Stars } from '@/components/shop/stars';
 import { formatDate, formatPrice } from '@/utils/format';
 
 // One order, e.g. /order/SK-10001. Straight after checkout it's opened
 // with ?placed=1, which adds the "Thank you" banner at the top.
+// An M-Pesa order that's awaiting payment shows "Pay with M-Pesa" first;
+// with ?pay=1 (straight after checkout) the payment request goes out at once.
+// An unpaid order can be cancelled here too.
 // Order progress shows when each step happened. Once delivered, each item
 // has "Write a review" (or your review of it, to edit).
 export default function OrderScreen() {
   const styles = useThemedStyles(createStyles);
   const { colors: AppColors } = useAppearance();
 
-  const { id, placed } = useLocalSearchParams<{ id: string; placed?: string }>();
+  const { id, placed, pay } = useLocalSearchParams<{ id: string; placed?: string; pay?: string }>();
   const { user } = useAuth();
   const userId = user?.id;
   const { data, isLoading, error, retry } = useFocusedQuery(useCallback(async () => {
@@ -37,7 +43,11 @@ export default function OrderScreen() {
     const reviews = found.status === 'Delivered'
       ? await getMyReviews(userId).catch(() => null)
       : null;
-    return { order: found, events, reviews };
+    // The M-Pesa receipt, once paid (left out if it can't load)
+    const mpesa = found.payment === 'mpesa' && found.status !== 'Awaiting payment'
+      ? await getOrderPayment(found.id).catch(() => null)
+      : null;
+    return { order: found, events, reviews, receipt: mpesa?.status === 'paid' ? mpesa.receipt : null };
   }, [id, userId]));
   const order = data?.order;
 
@@ -72,10 +82,18 @@ export default function OrderScreen() {
   const delivery = deliveryOptions.find((d) => d.id === order.delivery);
   const payment = paymentMethods.find((p) => p.id === order.payment);
   const waitingUnits = backorderedUnits(order);
+  const toPay = order.status === 'Awaiting payment' && order.payment === 'mpesa';
 
   return (
     <AppScreen title={`Order ${order.id}`}>
-      {placed === '1' && (
+      {toPay && (
+        <MpesaPayment key={order.id} orderNumber={order.id} total={order.total} defaultPhone={order.address.phone}
+          autoSend={pay === '1'} onAutoSendUsed={() => router.setParams({ pay: undefined })} onPaid={retry} />
+      )}
+      {order.status === 'Awaiting payment' && (
+        <CancelUnpaidOrder key={`cancel-${order.id}`} orderNumber={order.id} onCancelled={retry} />
+      )}
+      {placed === '1' && !toPay && (
         <View style={styles.thanks} accessibilityLiveRegion="polite">
           <Icon name="check" size={48} color={AppColors.success} />
           <Text style={styles.thanksTitle}>Thank you, your order is in!</Text>
@@ -170,6 +188,7 @@ export default function OrderScreen() {
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Payment</Text>
         <Text style={styles.body}>{payment?.name}</Text>
+        {!!data?.receipt && <Text style={styles.muted}>Paid · M-Pesa receipt {data.receipt}</Text>}
         <View style={styles.row}>
           <Text style={styles.label}>Items</Text>
           <Text style={styles.body}>{formatPrice(order.subtotal)}</Text>

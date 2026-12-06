@@ -1,45 +1,12 @@
 // Checks the shop's database rules without touching the real database:
-// loads every migration (01-20) into a throwaway in-memory Postgres and tries
+// loads every migration (01-22) into a throwaway in-memory Postgres and tries
 // the admin features as an admin, as customers, and as a signed-out visitor.
 // Run with: node scripts/check-admin-sql.mjs
-import { PGlite } from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
-const MIGRATIONS = [
-  '01_schema.sql', '02_seed.sql', '03_photo_collection.sql', '04_shopping_categories.sql',
-  '05_burst_collection.sql', '06_saved_addresses.sql', '07_return_requests.sql', '08_product_reviews.sql',
-  '09_wishlist.sql', '10_allow_backorders.sql', '11_restock_cancelled_orders.sql', '12_admin_role.sql',
-  '13_stock_movements.sql', '14_order_admin.sql', '15_returns_admin.sql', '16_ship_lock.sql',
-  '17_product_editor.sql', '18_search_and_sales.sql', '19_reports.sql',
-  '20_reviews_and_tracking.sql',
-];
+import { createTestDb } from './test-db.mjs';
 
-const db = new PGlite();
-
-// Just enough of Supabase: the auth schema, auth.uid(), storage and the two roles
-await db.exec(`
-  create role anon; create role authenticated;
-  create schema auth; create schema storage;
-  create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb);
-  create function auth.uid() returns uuid language sql stable
-    as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
-  grant usage on schema auth to anon, authenticated;
-  grant execute on function auth.uid() to anon, authenticated;
-  create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-  -- Uploaded files. In Supabase this table already exists with its security rules switched on.
-  create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
-  alter table storage.objects enable row level security;
-  grant usage on schema storage to anon, authenticated;
-  grant select, insert on storage.objects to anon, authenticated;
-`);
-for (const file of MIGRATIONS) {
-  try {
-    await db.exec(readFileSync(new URL(`../supabase/${file}`, import.meta.url), 'utf8'));
-  } catch (error) {
-    throw new Error(`${file} failed: ${error.message}`);
-  }
-}
+const db = await createTestDb();
 
 const ADMIN = '00000000-0000-0000-0000-00000000000a';
 const ANN = '00000000-0000-0000-0000-00000000000b';  // a customer
@@ -603,4 +570,204 @@ assert.equal(await savedPrice(), p4Price, 'saving again keeps the first price');
 assert.equal((await as(ANN, `select w.saved_price - p.price as drop from public.wishlist w join public.products p on p.id = w.product_id where w.product_id = 'p4'`))[0].drop, 200);
 await assert.rejects(as(ANN, `update public.wishlist set saved_price = 1`), /permission denied/);
 
-console.log('PASS: admin-only access, oldest-first readiness, status rules, stock counts, product edits, returns, stock history, dashboard (Nairobi time), shipping lock, adding and editing products, photo uploads, phone search, sales report, orders by status, best sellers by value, order timeline, editing reviews, review pages, wishlist prices');
+// ---------------------------------------------------------------------------
+// 21. M-Pesa payments
+// ---------------------------------------------------------------------------
+// The Edge Function runs as service_role
+async function asServer(sql, params = []) {
+  await db.exec('set role service_role;');
+  try {
+    return (await db.query(sql, params)).rows;
+  } finally {
+    await db.exec('reset role;');
+  }
+}
+const mpesaOrder = async (uid) => (await as(uid,
+  `select id, order_number, status, total from public.place_order($1::jsonb, 'standard', 'mpesa', 'Test Person', '0712345678', 'Nairobi', 'Moi Avenue 12')`,
+  [JSON.stringify([{ product_id: 'p4', quantity: 1 }])]))[0];
+const begin = async (uid, orderNumber, phone = '254712345678') =>
+  (await asServer('select public.mpesa_begin($1, $2, $3) as r', [uid, orderNumber, phone]))[0].r;
+const sent = (paymentId, checkoutId, error = null) =>
+  asServer('select public.mpesa_request_sent($1, $2, $3, $4)', [paymentId, checkoutId, checkoutId && `m-${checkoutId}`, error]);
+const finish = async (checkoutId, code, receipt = null, amount = null) =>
+  (await asServer('select public.mpesa_finish($1, $2, $3, $4, $5) as r', [checkoutId, code, `Result ${code}`, receipt, amount]))[0].r;
+const myPayment = async (uid, orderNumber) => (await as(uid, 'select public.get_my_order_payment($1) as p', [orderNumber]))[0].p;
+const orderStatus = async (id) => (await one('select status from public.orders where id = $1', [id])).status;
+// Lets a new request through the "one a minute" rule
+const ageRequests = (orderId) => rows(`update public.mpesa_payments set created_at = created_at - interval '2 minutes' where order_id = $1`, [orderId]);
+await rows(`update public.products set stock = 50 where id = 'p4'`);
+
+// Off at first: M-Pesa orders start as Processing, as before, and can't be paid
+assert.deepEqual((await as(null, 'select public.get_payment_settings() as s'))[0].s, { mpesa: false });
+const before = await mpesaOrder(ANN);
+assert.equal(before.status, 'processing');
+await assert.rejects(begin(ANN, before.order_number), /switched off/);
+
+// Only admins switch it; only the server can use the payment functions
+await assert.rejects(as(ANN, 'select public.admin_set_mpesa_enabled(true)'), /Not allowed/);
+await assert.rejects(as(null, 'select public.admin_set_mpesa_enabled(true)'), /permission denied/);
+for (const sql of [
+  `select public.mpesa_begin('${ANN}', 'SK-1', '254712345678')`,
+  `select public.mpesa_request_sent(gen_random_uuid(), 'x', 'y', null)`,
+  `select public.mpesa_finish('x', '0', 'ok', 'R1', 1)`,
+  `select public.mpesa_latest_pending('${ANN}', 'SK-1')`,
+]) {
+  await assert.rejects(as(ANN, sql), /permission denied/, sql);
+  await assert.rejects(as(null, sql), /permission denied/, sql);
+}
+await assert.rejects(as(ANN, `insert into public.mpesa_payments (order_id, user_id, phone, amount) values ('${before.id}', '${ANN}', '254712345678', 1)`), /permission denied/);
+await as(ADMIN, 'select public.admin_set_mpesa_enabled(true)');
+assert.deepEqual((await as(ANN, 'select public.get_payment_settings() as s'))[0].s, { mpesa: true });
+
+// On: M-Pesa orders wait for payment; cash orders don't
+const unpaid = await mpesaOrder(ANN);
+assert.equal(unpaid.status, 'pending_payment');
+assert.equal((await order(ANN, [{ product_id: 'p4', quantity: 1 }])).order_number.startsWith('SK-'), true);
+assert.equal((await one(`select status from public.orders where payment_method = 'cash' order by created_at desc limit 1`)).status, 'processing');
+const stockAfterOrder = await stockOf('p4');
+
+// Starting a payment: the right shopper, a proper number, the order total
+await assert.rejects(begin(BEN, unpaid.order_number), /Order not found/);
+await assert.rejects(begin(ANN, unpaid.order_number, '0712345678'), /M-Pesa phone number/);
+await assert.rejects(begin(ANN, unpaid.order_number, '254812345678'), /M-Pesa phone number/);
+await assert.rejects(begin(ANN, before.order_number), /doesn't need paying: it is processing/);
+const first = await begin(ANN, unpaid.order_number);
+assert.equal(first.amount, unpaid.total);
+assert.equal((await myPayment(ANN, unpaid.order_number)).status, 'sending');
+await assert.rejects(begin(ANN, unpaid.order_number), /just sent/, 'one request a minute');
+assert.equal(await myPayment(BEN, unpaid.order_number), null, "another shopper sees nothing");
+
+// Sent, then cancelled on the phone: the order keeps waiting
+await sent(first.payment_id, 'ck-1');
+assert.equal((await myPayment(ANN, unpaid.order_number)).status, 'pending');
+assert.equal((await asServer('select public.mpesa_latest_pending($1, $2) as c', [ANN, unpaid.order_number]))[0].c, 'ck-1');
+assert.equal((await asServer('select public.mpesa_latest_pending($1, $2) as c', [BEN, unpaid.order_number]))[0].c, null);
+assert.equal(await finish('ck-nope', '0', 'R0', unpaid.total), 'unknown');
+assert.equal(await finish('ck-1', '1032'), 'failed');
+assert.equal(await finish('ck-1', '0', 'R1', unpaid.total), 'already failed', 'a late answer changes nothing');
+assert.deepEqual(
+  (({ status, result_code }) => ({ status, result_code }))(await myPayment(ANN, unpaid.order_number)),
+  { status: 'failed', result_code: '1032' });
+assert.equal(await orderStatus(unpaid.id), 'pending_payment');
+
+// Safaricom refused to send it
+await ageRequests(unpaid.id);
+const refused = await begin(ANN, unpaid.order_number);
+await sent(refused.payment_id, null, 'Invalid PhoneNumber');
+assert.equal((await myPayment(ANN, unpaid.order_number)).status, 'failed');
+
+// A different amount is never taken as paid
+await ageRequests(unpaid.id);
+const odd = await begin(ANN, unpaid.order_number);
+await sent(odd.payment_id, 'ck-2');
+assert.equal(await finish('ck-2', '0', 'R2', unpaid.total - 1), 'failed');
+assert.equal(await orderStatus(unpaid.id), 'pending_payment');
+
+// Paid: the order moves to Processing, with the receipt in its history
+await ageRequests(unpaid.id);
+const good = await begin(ANN, unpaid.order_number);
+await sent(good.payment_id, 'ck-3');
+assert.equal(await finish('ck-3', '0', 'QKL4ABC123', unpaid.total), 'paid');
+assert.equal(await finish('ck-3', '0', 'QKL4ABC123', unpaid.total), 'already paid', 'the same answer twice');
+assert.equal(await orderStatus(unpaid.id), 'processing');
+assert.equal((await myPayment(ANN, unpaid.order_number)).receipt, 'QKL4ABC123');
+const paidEvent = await one(`select from_status, to_status, note, actor from public.order_events where order_id = $1 order by id desc limit 1`, [unpaid.id]);
+assert.deepEqual(paidEvent, { from_status: 'pending_payment', to_status: 'processing', note: 'Paid by M-Pesa · receipt QKL4ABC123', actor: null });
+assert.equal(await stockOf('p4'), stockAfterOrder, 'paying moves no stock');
+assert.deepEqual((await timeline(ANN)).length, 2, 'only Ann\'s first order is in her section 20 timeline');
+assert.deepEqual((await as(ANN, 'select * from public.get_my_order_timeline($1)', [unpaid.order_number])).map((e) => e.status), ['processing']);
+await assert.rejects(begin(ANN, unpaid.order_number), /already paid/);
+
+// Who can read the requests: admins all of them, shoppers only through get_my_order_payment
+assert.equal((await as(ADMIN, 'select count(*)::int as n from public.mpesa_payments where order_id = $1', [unpaid.id]))[0].n, 4);
+assert.equal((await as(ANN, 'select count(*)::int as n from public.mpesa_payments'))[0].n, 0);
+
+// Paid after the order was cancelled: the order stays cancelled (to refund)
+const cancelledLate = await mpesaOrder(BEN);
+const lateRequest = await begin(BEN, cancelledLate.order_number, '254112345678');
+await sent(lateRequest.payment_id, 'ck-4');
+await setStatus(cancelledLate.id, 'cancelled', 'Customer asked');
+assert.equal(await finish('ck-4', '0', 'QKL4XYZ789', cancelledLate.total), 'paid');
+assert.equal(await orderStatus(cancelledLate.id), 'cancelled');
+
+// M-Pesa's limits: KSh 250,000 a payment, 5 requests an hour
+const big = await mpesaOrder(BEN);
+await rows('update public.orders set total = 250001 where id = $1', [big.id]);
+await assert.rejects(begin(BEN, big.order_number), /at most KSh 250,000/);
+await rows('update public.orders set total = 500 where id = $1', [big.id]);
+for (let i = 0; i < 5; i += 1) {
+  await ageRequests(big.id);
+  const request = await begin(BEN, big.order_number);
+  await sent(request.payment_id, null, 'No answer');
+}
+await ageRequests(big.id);
+await rows(`update public.mpesa_payments set created_at = now() - interval '5 minutes' where order_id = $1`, [big.id]);
+await assert.rejects(begin(BEN, big.order_number), /Too many payment requests/);
+
+// Switched off again: new M-Pesa orders start as Processing
+await as(ADMIN, 'select public.admin_set_mpesa_enabled(false)');
+assert.equal((await mpesaOrder(ANN)).status, 'processing');
+
+// ---------------------------------------------------------------------------
+// 22. Unpaid orders: the shopper cancels, or they expire after 24 hours
+// ---------------------------------------------------------------------------
+await as(ADMIN, 'select public.admin_set_mpesa_enabled(true)');
+const cancelMine = (uid, orderNumber) => as(uid, 'select public.cancel_my_unpaid_order($1)', [orderNumber]);
+// Earlier orders move 2 hours back, so the shop's "orders an hour" limit has room
+const roomForOrders = () => rows(`update public.orders set created_at = created_at - interval '2 hours' where created_at > now() - interval '1 hour'`);
+await roomForOrders();
+const lastEvent = async (id) => one('select from_status, to_status, note, actor from public.order_events where order_id = $1 order by id desc limit 1', [id]);
+
+// The shopper cancels: the unit goes back on the shelf, and the history says who
+const stockBeforeUnpaid = await stockOf('p4');
+const mine = await mpesaOrder(ANN);
+assert.equal(mine.status, 'pending_payment');
+assert.equal(await stockOf('p4'), stockBeforeUnpaid - 1);
+await assert.rejects(cancelMine(BEN, mine.order_number), /Order not found/, 'only your own order');
+await assert.rejects(as(null, 'select public.cancel_my_unpaid_order($1)', [mine.order_number]), /permission denied/);
+await assert.rejects(as(ANN, `select public.cancel_unpaid_order('${mine.id}', 'x')`), /permission denied/);
+// Not while a payment request may still be on the phone
+const onPhone = await begin(ANN, mine.order_number);
+await sent(onPhone.payment_id, 'ck-22a');
+await assert.rejects(cancelMine(ANN, mine.order_number), /still be on your phone/);
+await ageRequests(mine.id);
+await cancelMine(ANN, mine.order_number);
+assert.equal(await orderStatus(mine.id), 'cancelled');
+assert.equal(await stockOf('p4'), stockBeforeUnpaid, 'the unit is back in stock');
+assert.deepEqual(await lastEvent(mine.id), { from_status: 'pending_payment', to_status: 'cancelled', note: 'Cancelled by the customer before paying', actor: null });
+assert.equal((await one(`select reason from public.stock_movements where order_id = $1 order by id desc limit 1`, [mine.id])).reason, 'cancel');
+await assert.rejects(cancelMine(ANN, mine.order_number), /awaiting payment/, 'only once');
+await assert.rejects(begin(ANN, mine.order_number), /doesn't need paying/, 'a cancelled order can\'t be paid');
+
+// Paid or processing orders can't be cancelled by the shopper
+const paidMine = await mpesaOrder(ANN);
+const paidRequest = await begin(ANN, paidMine.order_number);
+await sent(paidRequest.payment_id, 'ck-22b');
+await finish('ck-22b', '0', 'QKL22PAID', paidMine.total);
+await assert.rejects(cancelMine(ANN, paidMine.order_number), /awaiting payment/);
+const cashMine = await order(ANN, [{ product_id: 'p4', quantity: 1 }]);
+await assert.rejects(cancelMine(ANN, cashMine.order_number), /awaiting payment/);
+
+await roomForOrders();
+// Expiry: only orders unpaid for over 24 hours, never one with a request on the phone
+const fresh = await mpesaOrder(BEN);
+const old = await mpesaOrder(BEN);
+const oldOnPhone = await mpesaOrder(BEN);
+await rows(`update public.orders set created_at = now() - interval '25 hours' where id in ($1, $2)`, [old.id, oldOnPhone.id]);
+const lateRequest22 = await begin(BEN, oldOnPhone.order_number);
+await sent(lateRequest22.payment_id, 'ck-22c');
+await assert.rejects(as(BEN, 'select public.expire_unpaid_orders()'), /Not allowed/, 'shoppers can\'t run it');
+await assert.rejects(as(null, 'select public.expire_unpaid_orders()'), /permission denied/);
+assert.equal((await as(ADMIN, 'select public.expire_unpaid_orders() as n'))[0].n, 1);
+assert.equal(await orderStatus(old.id), 'cancelled');
+assert.equal(await orderStatus(fresh.id), 'pending_payment');
+assert.equal(await orderStatus(oldOnPhone.id), 'pending_payment');
+assert.deepEqual(await lastEvent(old.id), { from_status: 'pending_payment', to_status: 'cancelled', note: 'Not paid within 24 hours', actor: null });
+// Once the request is over, the schedule (no signed-in user) cancels it too
+await ageRequests(oldOnPhone.id);
+assert.equal((await asServer('select public.expire_unpaid_orders() as n'))[0].n, 1);
+assert.equal(await orderStatus(oldOnPhone.id), 'cancelled');
+assert.equal((await one('select public.expire_unpaid_orders() as n')).n, 0, 'nothing left to cancel');
+await as(ADMIN, 'select public.admin_set_mpesa_enabled(false)');
+
+console.log('PASS: admin-only access, oldest-first readiness, status rules, stock counts, product edits, returns, stock history, dashboard (Nairobi time), shipping lock, adding and editing products, photo uploads, phone search, sales report, orders by status, best sellers by value, order timeline, editing reviews, review pages, wishlist prices, M-Pesa payments, unpaid orders');

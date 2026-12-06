@@ -7,7 +7,7 @@ import { createAdminStyles, Divider, ListRow, PageTitle, Panel, Section } from '
 import { goToShopHome } from '@/components/app-screen';
 import { useAuth } from '@/context/auth';
 
-// Everything that isn't one of the main tabs: reports, returns, appearance, and the
+// Everything that isn't one of the main tabs: reports, returns, payments, appearance, and the
 // way back to the shop.
 export default function AdminMore() {
   const styles = useAdminStyles(createStyles);
@@ -24,6 +24,9 @@ export default function AdminMore() {
           <Divider />
           <ListRow icon="returns" label="Returns" detail="Approve, receive and refund return requests"
             onPress={() => router.push('/admin/returns')} />
+          <Divider />
+          <ListRow icon="wallet" label="Payments" detail="Switch M-Pesa payments on or off"
+            onPress={() => router.push('/admin/payments')} />
         </Panel>
       </Section>
 

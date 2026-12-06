@@ -112,7 +112,7 @@ The app has admin screens for running the shop: an overview of what needs doing,
 - **Restock from the product's admin page** (Products → the product → Restock → **Add to stock**), not by editing `stock` in the Table Editor. The button adds to stock and records why. Table Editor edits are still logged, but only as "manual edit". Use **Count stock** when you've counted what's on the shelf; the app works out the right number, keeping units already promised to unshipped orders in mind.
 - An order can only be marked **Shipped** when every unit in it is on the shelf. Shelf units go to the oldest orders first, so the order list shows which orders are ready and which are still waiting for stock.
 - Cancelling an order puts its units back into stock. Marking a return **Received** lets you choose whether its units go back into stock. Leave that off for damaged goods.
-- **Refunded** only records that you've sent the money. Payments aren't connected yet, so nothing is paid from the app.
+- **Refunded** only records that you've sent the money back. The app never sends money itself: refund M-Pesa payments from your M-Pesa business account (the receipt number is in the order's history).
 - **Search orders** by order number, customer name or phone. A phone search finds the order however the number was typed: `0712 345 678`, `+254712345678` and `712345678` all find the same orders.
 - **Reports**: **More → Reports**, or **Reports** next to Today on the Overview. Pick the last 7 days, 30 days or 12 weeks to see:
   - the ordered value, how it compares with the period before, and the number of orders, average order and cancelled value;
@@ -120,9 +120,113 @@ The app has admin screens for running the shop: an overview of what needs doing,
   - **Orders by status**: the orders placed in the period, by where they stand now, cancelled ones included. Tap a status, or **View orders**, to open those orders in Orders. The list then shows only orders placed on those days, with a chip such as "Placed 29 Nov – 5 Dec"; tap its cross to see every day again;
   - **Best sellers**, by pieces or by order value, with how many units customers are still owed.
 
-  Ordered value counts every order that isn't cancelled, at its total including delivery, on the day it was placed (Nairobi time). It's not money received: payments aren't connected yet, and refunds aren't taken off.
+  Ordered value counts every order that isn't cancelled, at its total including delivery, on the day it was placed (Nairobi time). It's not money received: it includes orders that are still awaiting payment, and refunds aren't taken off.
 - Notes you add to orders and returns are for staff only. Customers see the new status, not your notes.
 
 ### Checking the SQL
 
-`node scripts/check-admin-sql.mjs` runs migrations `01`–`20` in a temporary in-memory database and tests the admin rules: who can act, stock maths, ready-to-ship, order and return status changes, adding and editing products, phone search, the sales report and orders by status. It also tests the shopper features from `20`: order timelines, editing reviews, review pages and wishlist prices. It doesn't touch your real Supabase project.
+`node scripts/check-admin-sql.mjs` runs migrations `01`–`22` in a temporary in-memory database and tests the admin rules: who can act, stock maths, ready-to-ship, order and return status changes, adding and editing products, phone search, the sales report and orders by status. It also tests the shopper features from `20` (order timelines, editing reviews, review pages and wishlist prices) the M-Pesa rules from `21` and cancelling unpaid orders from `22`. It doesn't touch your real Supabase project.
+
+`node scripts/check-payments.mjs` runs the `payments` Edge Function against the same kind of temporary database, with a pretend Safaricom: sending a request, a paid answer, a cancelled one, a wrong callback key and a slow answer. It never contacts Safaricom.
+
+## M-Pesa payments
+
+Shoppers who choose M-Pesa at checkout get a payment request on their phone (an "STK push"). They enter their M-Pesa PIN there, and the order moves from **Awaiting payment** to **Processing** by itself. If they cancel or the request times out, the order page lets them try again.
+
+M-Pesa is **off** until you switch it on. While it's off, M-Pesa orders are taken without payment, as before.
+
+How it fits together:
+
+- The app asks a Supabase **Edge Function** called `payments` (`supabase/functions/payments/index.ts`) to send the request. The function holds your M-Pesa keys, so they never go into the app.
+- Safaricom sends the result back to that function, which saves it in the database (`supabase/21_mpesa_payments.sql`). The database checks the amount before it marks an order paid.
+
+### 1. Get test keys from Safaricom (sandbox)
+
+1. Create an account on the [Safaricom Daraja portal](https://developer.safaricom.co.ke) and sign in.
+2. Under **My Apps**, create an app with **Lipa Na M-Pesa Sandbox** (M-Pesa Express) ticked.
+3. Copy the app's **Consumer Key** and **Consumer Secret**.
+4. For the sandbox, the shortcode is `174379`. Its **passkey** is shown on the Daraja **APIs → M-Pesa Express** page (the simulator fills it in for you).
+
+### 2. Run the SQL
+
+In the Supabase SQL Editor, run `supabase/21_mpesa_payments.sql` once, after `20`.
+
+### 3. Add the Edge Function
+
+1. In the Supabase dashboard, open **Edge Functions → Deploy a new function → Via Editor**.
+2. Name it exactly `payments`.
+3. Replace the example code with everything in `supabase/functions/payments/index.ts`, then deploy.
+4. Open the function's **Details** and switch **Verify JWT** (also called "Enforce JWT verification") **off**, then save. Safaricom can't sign in, so the function checks the shopper's sign-in itself instead.
+
+If you use the Supabase CLI instead: `supabase functions deploy payments --no-verify-jwt`.
+
+### 4. Add the secrets
+
+In **Edge Functions → Secrets**, add:
+
+| Name | Value |
+|---|---|
+| `MPESA_ENV` | `sandbox` (later `production`) |
+| `MPESA_CONSUMER_KEY` | your app's Consumer Key |
+| `MPESA_CONSUMER_SECRET` | your app's Consumer Secret |
+| `MPESA_SHORTCODE` | `174379` in the sandbox; your Paybill number when live |
+| `MPESA_PASSKEY` | the passkey for that shortcode |
+| `MPESA_CALLBACK_SECRET` | a long random password you make up (letters and numbers only, at least 20 characters). It goes into the address Safaricom answers to, so nobody else can send fake results. |
+
+Optional:
+
+- `MPESA_TILL_NUMBER`: only if you take payments to a **Till** (Buy Goods) rather than a Paybill. Then `MPESA_SHORTCODE` is the till's store number and this is the till number.
+- `SOKONI_SECRET_KEY`: only if your project uses the new API keys and has no legacy service role key. Use a secret key (`sb_secret_…`) from **Project Settings → API Keys**. Otherwise the function uses the service role key Supabase gives it.
+
+Supabase doesn't allow secret names starting with `SUPABASE_`; the names above are fine. The secrets stay on Supabase's servers: never put them in the app or in `.env`.
+
+### 5. Switch it on and test
+
+1. In the app, open **Admin → More → Payments** and switch **M-Pesa payments** on.
+2. Order a cheap product, choose M-Pesa and use your own Safaricom number. A request appears on the phone.
+3. Enter your PIN. Within a few seconds the order page shows **Payment received**, and in the admin the order's history lists each request with its result and receipt number.
+
+If nothing arrives, open **Edge Functions → payments → Logs**. A missing setting is named there, for example `payments: missing settings: MPESA_PASSKEY`.
+
+### Going live
+
+1. On Daraja, use **Go Live** to link your own Paybill or Till to the app. Safaricom then emails the live passkey.
+2. Change the secrets: `MPESA_ENV` to `production`, the live Consumer Key and Secret, your shortcode and the live passkey (and `MPESA_TILL_NUMBER` for a till).
+3. Make one small real payment to check everything before telling customers.
+
+### Good to know
+
+- While a request is still waiting on the phone, a new one can't be sent for a minute. One order can have at most 5 requests an hour. Orders up to KSh 250,000 can be paid (M-Pesa's own limit).
+- Awaiting payment orders hold their stock like any other order. See "Unpaid orders" below.
+- If an order is cancelled and then paid, it stays cancelled and its admin page says **Cancelled, but paid**: refund the customer from your M-Pesa account, or restore the order.
+- Cards aren't connected to a card provider. While M-Pesa is on, checkout doesn't offer cards; while it's off (test mode), card orders are taken without payment.
+
+## Unpaid orders
+
+Run `supabase/22_unpaid_orders.sql` once in the SQL Editor, after `21`. Then:
+
+- Customers can cancel their own order while it's **Awaiting payment** (**Cancel order** on the order page). Its items go back into stock.
+- Orders still awaiting payment after 24 hours can be cancelled in one go: **Admin → More → Payments → Cancel unpaid orders**.
+- Neither happens while a payment request may still be on the customer's phone, so a payment can't arrive for an order just cancelled. If one ever does, the admin order page says **Cancelled, but paid**.
+
+To cancel them automatically every hour, open **Integrations → Cron** in the Supabase dashboard (enable it if asked), then run this in the SQL Editor:
+
+```sql
+select cron.schedule('cancel-unpaid-orders', '0 * * * *', $$select public.expire_unpaid_orders()$$);
+```
+
+To stop it: `select cron.unschedule('cancel-unpaid-orders');`.
+
+## Building the app for the stores
+
+The build settings are in `eas.json`. Builds run on Expo's servers (EAS), so you don't need Android Studio or Xcode.
+
+1. Sign in: `npx eas-cli@latest login` (make a free Expo account first).
+2. Test build for Android phones: `npx eas-cli@latest build --profile preview --platform android`. It makes an `.apk` you can install from the link it prints.
+3. Store builds: `npx eas-cli@latest build --profile production --platform android` (or `ios`). The build number goes up by itself each time.
+4. The first build asks for the app's ID, for example `com.yourname.sokoni`. Choose it carefully: it can't change once the app is in a store.
+
+Before publishing:
+
+- Google sign-in on phones returns to the app through the link `reactnativeapp://login`. It must be listed in Supabase under **Authentication → URL Configuration → Redirect URLs**.
+- iOS store builds need an Apple Developer account; Google Play needs a Google Play developer account.

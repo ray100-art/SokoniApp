@@ -26,6 +26,7 @@ import {
 } from '@/data/checkout';
 import { placeOrder, type DeliveryAddress } from '@/data/orders-api';
 import { getAddresses, type SavedAddress } from '@/data/addresses-api';
+import { getPaymentSettings } from '@/data/payments-api';
 import { formatPrice } from '@/utils/format';
 import { isValidKenyanPhone } from '@/utils/validation';
 
@@ -46,9 +47,16 @@ export default function CheckoutScreen() {
   });
   const [errors, setErrors] = useState<AddressErrors>({});
   const [delivery, setDelivery] = useState<DeliveryOptionId>('standard');
-  const [payment, setPayment] = useState<PaymentMethodId>('mpesa');
+  const [chosenPayment, setPayment] = useState<PaymentMethodId>('mpesa');
   const [isPlacing, setIsPlacing] = useState(false);
   const [orderError, setOrderError] = useState(''); // e.g. 'Only 3 left of "Kettle"'
+  // Is M-Pesa switched on? (undefined while checking)
+  const [mpesaLive, setMpesaLive] = useState<boolean>();
+  // Card payments aren't connected to a card provider. While M-Pesa is live the
+  // shop takes real money, so cards aren't offered (they'd go unpaid); while
+  // everything is in test mode, they are.
+  const offeredPayments = paymentMethods.filter((method) => method.id !== 'card' || mpesaLive !== true);
+  const payment: PaymentMethodId = offeredPayments.some((method) => method.id === chosenPayment) ? chosenPayment : 'mpesa';
 
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   const [addressLoadError, setAddressLoadError] = useState('');
@@ -62,6 +70,12 @@ export default function CheckoutScreen() {
   useFocusEffect(useCallback(() => {
     refresh();
   }, [refresh]));
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    getPaymentSettings().then((settings) => { if (active) setMpesaLive(settings.mpesa); });
+    return () => { active = false; };
+  }, []));
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -120,8 +134,9 @@ export default function CheckoutScreen() {
       return;
     }
 
-    // The database checks prices and availability and saves the order. No money is
-    // taken yet: in the payments step, M-Pesa will send a prompt to this phone.
+    // The database checks prices and availability and saves the order. With
+    // M-Pesa switched on, an M-Pesa order then waits for payment: the order
+    // page sends the payment request to the phone straight away (pay=1).
     setIsPlacing(true);
     const result = await placeOrder({
       items,
@@ -142,7 +157,10 @@ export default function CheckoutScreen() {
     }
     clear();
     // replace, not push: "back" from the confirmation shouldn't return to a finished checkout
-    router.replace({ pathname: '/order/[id]', params: { id: result.orderId, placed: '1' } });
+    router.replace({
+      pathname: '/order/[id]',
+      params: result.awaitingPayment ? { id: result.orderId, placed: '1', pay: '1' } : { id: result.orderId, placed: '1' },
+    });
   }
 
   if (items.length === 0) {
@@ -271,7 +289,7 @@ export default function CheckoutScreen() {
       </Section>
 
       <Section title="Payment">
-        {paymentMethods.map((method) => (
+        {offeredPayments.map((method) => (
           <RadioCard
             key={method.id}
             selected={payment === method.id}
@@ -280,11 +298,21 @@ export default function CheckoutScreen() {
             detail={method.detail}
           />
         ))}
-        <View style={styles.notice}>
-          <Text style={styles.noticeText}>
-            Test mode: payments aren&apos;t connected yet, so placing an order won&apos;t charge you.
-          </Text>
-        </View>
+        {payment === 'mpesa' && mpesaLive === true && (
+          <View style={styles.info}>
+            <Text style={styles.infoText}>
+              After you place the order, a payment request for {formatPrice(total)} will appear on{' '}
+              {isValidKenyanPhone(address.phone) ? address.phone.trim() : 'your phone'}. Enter your M-Pesa PIN there to pay.
+            </Text>
+          </View>
+        )}
+        {((payment === 'mpesa' && mpesaLive === false) || payment === 'card') && (
+          <View style={styles.notice}>
+            <Text style={styles.noticeText}>
+              Test mode: {payment === 'card' ? 'card' : 'M-Pesa'} payments aren&apos;t connected yet, so placing an order won&apos;t charge you.
+            </Text>
+          </View>
+        )}
       </Section>
 
       <Section title="Order summary">
@@ -433,6 +461,16 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     color: AppColors.text,
   },
 
+  info: {
+    backgroundColor: AppColors.primarySoft,
+    borderRadius: 10,
+    padding: 12,
+  },
+  infoText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: AppColors.text,
+  },
   notice: {
     backgroundColor: AppColors.warningBg,
     borderRadius: 10,

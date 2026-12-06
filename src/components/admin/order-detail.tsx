@@ -26,6 +26,7 @@ import type { IconName } from '@/components/icon';
 import { ProductImage } from '@/components/shop/product-image';
 import { ORDER_NEXT_STEPS, orderStatusLabel, setOrderStatus, type AdminOrder, type DbOrderStatus } from '@/data/admin-api';
 import { deliveryOptions, paymentMethods } from '@/data/checkout';
+import { formatMpesaPhone, mpesaOutcome } from '@/data/payments-api';
 import { formatDateTime, formatPrice } from '@/utils/format';
 
 type Step = {
@@ -78,7 +79,12 @@ function stepFor(order: AdminOrder, to: DbOrderStatus): Step {
 function situation(order: AdminOrder): { tone: Tone; icon: IconName; title: string; body: string } {
   switch (order.status) {
     case 'pending_payment':
-      return { tone: 'neutral', icon: 'wallet', title: 'Awaiting payment', body: `Mark it as paid once ${formatPrice(order.total)} has reached you.` };
+      return order.payment === 'mpesa'
+        ? {
+            tone: 'neutral', icon: 'wallet', title: 'Awaiting payment',
+            body: `The customer pays ${formatPrice(order.total)} by M-Pesa on their phone. The order moves to Processing by itself once M-Pesa confirms. Mark it as paid only if the money reached you another way.`,
+          }
+        : { tone: 'neutral', icon: 'wallet', title: 'Awaiting payment', body: `Mark it as paid once ${formatPrice(order.total)} has reached you.` };
     case 'processing': {
       const short = order.lines.filter((line) => line.short > 0);
       if (short.length > 0) {
@@ -93,8 +99,17 @@ function situation(order: AdminOrder): { tone: Tone; icon: IconName; title: stri
       return { tone: 'info', icon: 'truck', title: 'On its way', body: 'Mark it as delivered once the customer has it.' };
     case 'delivered':
       return { tone: 'success', icon: 'check', title: 'Delivered', body: 'Problems are handled as return requests.' };
-    default:
+    default: {
+      // Paid by M-Pesa, then cancelled (or paid after cancelling): the money must go back
+      const paid = order.mpesa.filter((request) => request.status === 'paid');
+      if (paid.length > 0) {
+        return {
+          tone: 'warning', icon: 'warning', title: 'Cancelled, but paid',
+          body: `The customer paid ${formatPrice(paid.reduce((sum, request) => sum + request.amount, 0))} by M-Pesa (receipt ${paid.map((request) => request.receipt ?? 'not given').join(', ')}). Refund them, or restore the order.`,
+        };
+      }
       return { tone: 'neutral', icon: 'close', title: 'Cancelled', body: 'Its units went back into stock. Restore it if it was cancelled by mistake.' };
+    }
   }
 }
 
@@ -319,14 +334,27 @@ function Customer({ order }: { order: AdminOrder }) {
 function History({ order }: { order: AdminOrder }) {
   const entries: TimelineEntry[] = [
     { key: 'placed', title: 'Order placed', time: order.createdAt, detail: `By ${order.customer}` },
-    ...order.events.map((event) => ({
+    ...order.events.map((event) => event.byStaff ? {
       key: event.id,
       title: eventTitle(event.from, event.to),
       time: event.createdAt,
       tone: EVENT_TONES[event.to],
       note: event.note ? { label: 'Staff note', text: event.note } : undefined,
+    } : {
+      // Done by the shop itself, e.g. "Paid by M-Pesa · receipt QKL4ABC123"
+      key: event.id,
+      title: event.note ?? eventTitle(event.from, event.to),
+      time: event.createdAt,
+      tone: EVENT_TONES[event.to],
+    }),
+    ...order.mpesa.map((request): TimelineEntry => ({
+      key: `mpesa-${request.id}`,
+      title: `M-Pesa request for ${formatPrice(request.amount)} sent to ${formatMpesaPhone(request.phone)}`,
+      time: request.createdAt,
+      detail: mpesaOutcome(request),
+      tone: request.status === 'paid' ? 'success' : request.status === 'failed' ? 'danger' : 'neutral',
     })),
-  ];
+  ].sort((a, b) => a.time.getTime() - b.time.getTime());
   return (
     <Section title="History">
       <Timeline entries={entries} />

@@ -146,8 +146,9 @@ export type NewOrder = {
   payment: PaymentMethodId;
 };
 
-// Returns the new order's number, or an error message to show
-export async function placeOrder(order: NewOrder): Promise<{ orderId?: string; error?: string }> {
+// Returns the new order's number (and whether it waits for an M-Pesa payment),
+// or an error message to show
+export async function placeOrder(order: NewOrder): Promise<{ orderId?: string; awaitingPayment?: boolean; error?: string }> {
   const { data, error } = await supabase.rpc('place_order', {
     p_items: order.items.map((item) => ({
       product_id: item.productId,
@@ -162,7 +163,8 @@ export async function placeOrder(order: NewOrder): Promise<{ orderId?: string; e
     p_address_details: order.address.details,
   });
   if (error) return { error: errorMessage(error) };
-  return { orderId: (data as { order_number: string }).order_number };
+  const saved = data as { order_number: string; status: string };
+  return { orderId: saved.order_number, awaitingPayment: saved.status === 'pending_payment' };
 }
 
 // The signed-in shopper's orders, newest first
@@ -189,6 +191,24 @@ export async function getOrder(orderNumber: string): Promise<Order | null> {
     .maybeSingle();
   if (error) throw new Error(errorMessage(error));
   return data ? toOrder(data as unknown as OrderRow) : null;
+}
+
+// ---------------------------------------------------------------------------
+// Cancelling an unpaid order
+// ---------------------------------------------------------------------------
+
+// How long an order waits for payment before the shop cancels it
+// (unpaid_order_hours() in supabase/22_unpaid_orders.sql)
+export const UNPAID_ORDER_HOURS = 24;
+
+// Cancels one of your orders that's awaiting payment; its items go back on
+// sale. Paid and processing orders can't be cancelled here.
+export async function cancelUnpaidOrder(orderNumber: string): Promise<void> {
+  const { error } = await supabase.rpc('cancel_my_unpaid_order', { p_order_number: orderNumber });
+  if (!error) return;
+  // 22_unpaid_orders.sql hasn't been run yet
+  if (error.code === 'PGRST202') throw new Error("This order can't be cancelled from the app yet. Please contact us to cancel it.");
+  throw new Error(errorMessage(error));
 }
 
 // ---------------------------------------------------------------------------
