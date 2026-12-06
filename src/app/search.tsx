@@ -34,7 +34,7 @@ export default function SearchScreen() {
   );
 
   return (
-    <AppScreen>
+    <AppScreen wide>
       <View style={styles.searchRow}>
         <Pressable
           onPress={goBackOrHome}

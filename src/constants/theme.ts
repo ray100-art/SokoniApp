@@ -11,3 +11,6 @@ export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 
 // Pages stop growing wider than this on big screens and tablets
 export const MaxContentWidth = 800;
+
+// Browsing pages (home, categories, search, a product) use a full desktop width
+export const WideContentWidth = 1200;

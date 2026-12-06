@@ -39,13 +39,13 @@ export function ProductCard({ product }: { product: Product }) {
   );
 }
 
-// A grid of product cards: 2 columns on phones, more on tablets and computers.
+// A grid of product cards: 2 columns on phones, up to 5 on computers.
 // Used by Home, Category and Search.
 export function ProductGrid({ products }: { products: Product[] }) {
   const styles = useThemedStyles(createStyles);
 
   const { width } = useWindowDimensions();
-  const columns = width >= 900 ? 4 : width >= 600 ? 3 : 2;
+  const columns = width >= 1150 ? 5 : width >= 900 ? 4 : width >= 600 ? 3 : 2;
   const cellWidth = `${100 / columns}%` as const;
 
   return (

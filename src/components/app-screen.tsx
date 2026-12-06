@@ -14,7 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { Palette } from '@/constants/colors';
 import { useAppearance, useThemedStyles } from '@/context/appearance';
-import { BottomTabInset, MaxContentWidth } from '@/constants/theme';
+import { BottomTabInset, MaxContentWidth, WideContentWidth } from '@/constants/theme';
 
 type AppScreenProps = {
   children: ReactNode;
@@ -23,7 +23,7 @@ type AppScreenProps = {
   inTabs?: boolean;
   title?: string; // shows a top bar with a back arrow and this title
   footer?: ReactNode; // pinned to the bottom, e.g. "Add to cart"
-  wide?: boolean; // use more of a laptop screen (admin pages)
+  wide?: boolean; // use the full desktop width (browsing pages: home, categories, search, a product)
 };
 
 // The frame every shop screen sits in: safe areas, scrolling, keyboard
@@ -122,7 +122,7 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     gap: 20,
   },
   innerWide: {
-    maxWidth: 1120,
+    maxWidth: WideContentWidth,
   },
   header: {
     flexDirection: 'row',

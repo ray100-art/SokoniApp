@@ -8,7 +8,7 @@ import { Pressable, StyleSheet, Text, View, useWindowDimensions, type PressableP
 
 import { SokoniLogo } from '@/components/brand';
 import type { Palette } from '@/constants/colors';
-import { MaxContentWidth } from '@/constants/theme';
+import { WideContentWidth } from '@/constants/theme';
 import { useThemedStyles } from '@/context/appearance';
 
 const COMPACT_WIDTH = 480;
@@ -72,7 +72,7 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
   },
   inner: {
     width: '100%',
-    maxWidth: MaxContentWidth,
+    maxWidth: WideContentWidth,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,

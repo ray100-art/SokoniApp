@@ -28,7 +28,7 @@ export default function HomeScreen() {
   const allProducts = useQuery(() => getProducts(), []);
 
   return (
-    <AppScreen inTabs>
+    <AppScreen inTabs wide>
       {/* Brand + search. The search bar is a button that opens the Search screen. */}
       <View style={styles.top}>
         {/* On the web the top bar already shows the Sokoni name */}
@@ -186,6 +186,9 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
   },
 
   categoryRow: {
+    // Fills the row on wide screens; on phones the row is wider than the screen and scrolls
+    flexGrow: 1,
+    justifyContent: 'space-between',
     gap: 12,
     paddingRight: 8,
   },

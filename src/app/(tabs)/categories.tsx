@@ -15,13 +15,13 @@ export default function CategoriesScreen() {
   const styles = useThemedStyles(createStyles);
   const { fontScale } = useWindowDimensions();
   const [gridWidth, setGridWidth] = useState(0);
-  const columns = Math.max(1, Math.min(3, Math.floor((gridWidth + 16) / (150 * Math.max(1, fontScale) + 16))));
+  const columns = Math.max(1, Math.min(6, Math.floor((gridWidth + 16) / (150 * Math.max(1, fontScale) + 16))));
   const cellWidth = `${100 / columns}%` as const;
 
   const { data, isLoading, error, retry } = useQuery(() => getCategories(), []);
 
   return (
-    <AppScreen inTabs>
+    <AppScreen inTabs wide>
       <View style={styles.heading}>
         <Text style={styles.title} accessibilityRole="header">Categories</Text>
         <Text style={styles.subtitle}>Browse by category</Text>

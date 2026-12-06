@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { AppScreen, goToShopHome } from '@/components/app-screen';
 import { Price } from '@/components/shop/price';
@@ -56,6 +56,7 @@ export default function ProductScreen() {
 
 function ProductDetails({ product }: { product: Product }) {
   const styles = useThemedStyles(createStyles);
+  const twoColumns = useWindowDimensions().width >= 900;
 
   const { addItem } = useCart();
 
@@ -150,9 +151,12 @@ function ProductDetails({ product }: { product: Product }) {
   );
 
   return (
-    <AppScreen title="" footer={footer}>
-      <ProductImage source={product.image} style={styles.image} />
+    <AppScreen title="" footer={footer} wide={twoColumns}>
+      {/* On computers: the photo on the left, price and choices on the right */}
+      <View style={twoColumns ? styles.columns : styles.stack}>
+      <ProductImage source={product.image} style={twoColumns ? styles.imageWide : styles.image} />
 
+      <View style={twoColumns ? styles.details : styles.stack}>
       <View style={styles.card}>
         <Price price={product.price} originalPrice={product.originalPrice} size="large" />
         <Text style={styles.title} accessibilityRole="header">
@@ -227,6 +231,8 @@ function ProductDetails({ product }: { product: Product }) {
         </Text>
         <Text style={styles.body}>Express delivery (1–2 days) available at checkout.</Text>
       </View>
+      </View>
+      </View>
 
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>About this item</Text>
@@ -245,6 +251,23 @@ function stockLabel(product: Product, maxQuantity: number, quantity: number) {
 }
 
 const createStyles = (AppColors: Palette) => StyleSheet.create({
+  stack: {
+    gap: 20,
+  },
+  columns: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 28,
+  },
+  details: {
+    flex: 1,
+    gap: 20,
+  },
+  imageWide: {
+    flex: 1.15,
+    aspectRatio: 1,
+    borderRadius: 16,
+  },
   image: {
     width: '100%',
     aspectRatio: 1.3,

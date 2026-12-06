@@ -21,7 +21,7 @@ export default function CategoryScreen() {
   const title = category.data?.name ?? '';
 
   return (
-    <AppScreen title={title}>
+    <AppScreen title={title} wide>
       {products.isLoading || category.isLoading ? (
         <LoadingState label="Loading products" />
       ) : products.error ? (
