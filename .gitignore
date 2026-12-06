@@ -44,3 +44,6 @@ example
 
 # python
 __pycache__/
+
+# web build output
+dist-web/

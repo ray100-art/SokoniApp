@@ -1,0 +1,22 @@
+# Netlify builds the web version of Sokoni from this repository.
+[build]
+  command = "npx expo export --platform web --output-dir dist-web"
+  publish = "dist-web"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # The publishable key is meant for browsers and is already inside the web bundle;
+  # row-level security in Supabase protects the data. Never put the secret key here.
+  EXPO_PUBLIC_SUPABASE_URL = "https://iwvkbldqlqwxggfffgzk.supabase.co"
+  EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_b5n2_HUy-sn1zEYZI2PhCQ_fdtAgsiX"
+
+# Single-page app: every route is served by index.html
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/_expo/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
