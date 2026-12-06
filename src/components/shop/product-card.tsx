@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import type { Palette } from '@/constants/colors';
 import { useThemedStyles } from '@/context/appearance';
@@ -39,13 +39,14 @@ export function ProductCard({ product }: { product: Product }) {
   );
 }
 
-// A grid of product cards: 2 columns on phones, up to 5 on computers.
+// A grid of product cards: 2 columns on phones, up to 5 in a computer's browser.
 // Used by Home, Category and Search.
 export function ProductGrid({ products }: { products: Product[] }) {
   const styles = useThemedStyles(createStyles);
 
   const { width } = useWindowDimensions();
-  const columns = width >= 1150 ? 5 : width >= 900 ? 4 : width >= 600 ? 3 : 2;
+  // Five columns only in a wide browser window; the app keeps at most four
+  const columns = Platform.OS === 'web' && width >= 1150 ? 5 : width >= 900 ? 4 : width >= 600 ? 3 : 2;
   const cellWidth = `${100 / columns}%` as const;
 
   return (

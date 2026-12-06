@@ -23,7 +23,7 @@ type AppScreenProps = {
   inTabs?: boolean;
   title?: string; // shows a top bar with a back arrow and this title
   footer?: ReactNode; // pinned to the bottom, e.g. "Add to cart"
-  wide?: boolean; // use the full desktop width (browsing pages: home, categories, search, a product)
+  wide?: boolean; // web only: use the full desktop width (home, categories, search, a product)
 };
 
 // The frame every shop screen sits in: safe areas, scrolling, keyboard
@@ -31,6 +31,9 @@ type AppScreenProps = {
 export function AppScreen({ children, inTabs = false, title, footer, wide = false }: AppScreenProps) {
   const styles = useThemedStyles(createStyles);
   const { isDark } = useAppearance();
+
+  // The wide layout is for browsers on computers; the phone app keeps its own sizes
+  const wideWeb = wide && Platform.OS === 'web';
 
   // On the web the tab bar floats across the top of the page
   const webTopSpace = Platform.OS === 'web' && inTabs ? 80 : 0;
@@ -50,12 +53,12 @@ export function AppScreen({ children, inTabs = false, title, footer, wide = fals
             { paddingTop: 16 + webTopSpace },
             { paddingBottom: inTabs && !footer ? BottomTabInset + 32 : 32 },
           ]}>
-          <View style={[styles.inner, wide && styles.innerWide]}>{children}</View>
+          <View style={[styles.inner, wideWeb && styles.innerWide]}>{children}</View>
         </ScrollView>
 
         {footer && (
           <View style={styles.footer}>
-            <View style={[styles.inner, wide && styles.innerWide]}>{footer}</View>
+            <View style={[styles.inner, wideWeb && styles.innerWide]}>{footer}</View>
           </View>
         )}
       </KeyboardAvoidingView>

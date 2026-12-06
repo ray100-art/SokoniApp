@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { AppScreen, goToShopHome } from '@/components/app-screen';
 import { Price } from '@/components/shop/price';
@@ -56,7 +56,8 @@ export default function ProductScreen() {
 
 function ProductDetails({ product }: { product: Product }) {
   const styles = useThemedStyles(createStyles);
-  const twoColumns = useWindowDimensions().width >= 900;
+  // Photo beside the details in a computer's browser; the app keeps one column
+  const twoColumns = useWindowDimensions().width >= 900 && Platform.OS === 'web';
 
   const { addItem } = useCart();
 

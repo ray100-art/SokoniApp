@@ -17,3 +17,13 @@
 [data-admin='nav'] :focus-visible {
   outline-color: #6EE7B7 !important;
 }
+
+/* Laptops and desktops: the shop's sizes come from the phone app, which look
+   small on a big screen, so the whole page is scaled up. Only the web uses
+   this stylesheet; the Android app is unchanged. */
+@media (min-width: 1100px) {
+  html { zoom: 1.2; }
+}
+@media (min-width: 1600px) {
+  html { zoom: 1.35; }
+}

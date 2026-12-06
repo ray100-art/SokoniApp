@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { AppScreen } from '@/components/app-screen';
 import { ProductImage } from '@/components/shop/product-image';
@@ -10,12 +10,15 @@ import { useThemedStyles } from '@/context/appearance';
 import { getCategories } from '@/data/shop-api';
 import { useQuery } from '@/hooks/use-query';
 
+// Up to six columns in a computer's browser, three in the app
+const MAX_COLUMNS = Platform.OS === 'web' ? 6 : 3;
+
 // Keep category names readable as the available width and text size change.
 export default function CategoriesScreen() {
   const styles = useThemedStyles(createStyles);
   const { fontScale } = useWindowDimensions();
   const [gridWidth, setGridWidth] = useState(0);
-  const columns = Math.max(1, Math.min(6, Math.floor((gridWidth + 16) / (150 * Math.max(1, fontScale) + 16))));
+  const columns = Math.max(1, Math.min(MAX_COLUMNS, Math.floor((gridWidth + 16) / (150 * Math.max(1, fontScale) + 16))));
   const cellWidth = `${100 / columns}%` as const;
 
   const { data, isLoading, error, retry } = useQuery(() => getCategories(), []);

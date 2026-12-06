@@ -186,9 +186,8 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
   },
 
   categoryRow: {
-    // Fills the row on wide screens; on phones the row is wider than the screen and scrolls
-    flexGrow: 1,
-    justifyContent: 'space-between',
+    // In a wide browser window the shortcuts spread across the row; on phones it scrolls
+    ...(Platform.OS === 'web' && { flexGrow: 1, justifyContent: 'space-between' as const }),
     gap: 12,
     paddingRight: 8,
   },
