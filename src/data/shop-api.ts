@@ -123,6 +123,7 @@ export type ProductFilter = {
   categoryId?: string;
   query?: string; // text the shopper typed in the search box
   flashDealsOnly?: boolean;
+  limit?: number; // stop after this many results (omit for all)
 };
 
 // Search words, with characters that have special meaning in database filters removed
@@ -139,17 +140,19 @@ export async function getProducts(filter: ProductFilter = {}): Promise<Product[]
   const words = searchWords(filter.query);
 
   if (!isSupabaseConfigured) {
-    return sample.products.filter((p) => {
+    let result = sample.products.filter((p) => {
       if (filter.categoryId && p.categoryId !== filter.categoryId) return false;
       if (filter.flashDealsOnly && !p.isFlashDeal) return false;
       const haystack = `${p.title} ${p.description}`.toLowerCase();
       return words.every((word) => haystack.includes(word));
     });
+    if (filter.limit) result = result.slice(0, filter.limit);
+    return result;
   }
 
   // Best sellers first, products on sale only
   const rows: ProductRow[] = [];
-  const pageSize = 100;
+  const pageSize = filter.limit ? Math.min(filter.limit, 100) : 100;
   for (let offset = 0; ; offset += pageSize) {
     let request = supabase.from('products').select(PRODUCT_COLUMNS).eq('is_active', true)
       .order('sold', { ascending: false }).order('id');
@@ -161,6 +164,7 @@ export async function getProducts(filter: ProductFilter = {}): Promise<Product[]
     }
     const page = check(await request.range(offset, offset + pageSize - 1)) as ProductRow[];
     rows.push(...page);
+    if (filter.limit && rows.length >= filter.limit) break;
     if (page.length < pageSize) break;
   }
   return rows.map(toProduct);

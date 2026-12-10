@@ -25,7 +25,7 @@ export default function HomeScreen() {
 
   const categories = useQuery(() => getCategories(), []);
   const deals = useQuery(() => getProducts({ flashDealsOnly: true }), []);
-  const allProducts = useQuery(() => getProducts(), []);
+  const allProducts = useQuery(() => getProducts({ limit: 20 }), []);
 
   return (
     <AppScreen inTabs wide>
@@ -108,9 +108,17 @@ export default function HomeScreen() {
         )}
       </View>
 
-      {/* Everything else */}
+      {/* Everything else: top 20 best sellers. Full catalogue is in the Categories tab. */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>More to love</Text>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>More to love</Text>
+          <Pressable
+            onPress={() => router.push('/(tabs)/categories')}
+            accessibilityRole="link"
+            accessibilityLabel="Browse all products by category">
+            <Text style={styles.seeAll}>Browse all →</Text>
+          </Pressable>
+        </View>
         {allProducts.isLoading ? (
           <LoadingState label="Loading products" />
         ) : allProducts.error ? (
@@ -270,5 +278,10 @@ const createStyles = (AppColors: Palette) => StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     color: AppColors.text,
+  },
+  seeAll: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: AppColors.link,
   },
 });
