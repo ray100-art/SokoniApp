@@ -15,6 +15,10 @@ jobs:
           node-version: '26'
           cache: npm
       - run: npm ci
+      # Expo generates this file locally and keeps it out of git. It declares the
+      # types for CSS and asset imports.
+      - name: Create Expo type declarations
+        run: echo '/// <reference types="expo/types" />' > expo-env.d.ts
       - name: Type-check
         run: npm run typecheck
       # The SQL and payments checks run against a throwaway in-memory Postgres
