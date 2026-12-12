@@ -2,6 +2,7 @@
 
 **A Kenyan shopping app for Android and the web, built once in TypeScript.**
 
+[![Checks](https://github.com/briandungu/SokoniApp/actions/workflows/checks.yml/badge.svg)](https://github.com/briandungu/SokoniApp/actions/workflows/checks.yml)
 [![Live web app](https://img.shields.io/badge/Live-sokonikenya.netlify.app-00C7B7?logo=netlify&logoColor=white)](https://sokonikenya.netlify.app)
 [![Download for Android](https://img.shields.io/badge/Download-Android%20APK-3DDC84?logo=android&logoColor=white)](https://github.com/briandungu/SokoniApp/releases/latest/download/Sokoni.apk)
 [![Case study](https://img.shields.io/badge/Case%20study-briandungu.github.io-0a58b8)](https://briandungu.github.io/work/sokoni/)
@@ -73,9 +74,11 @@ Then open it in the web browser, an Android emulator or Expo Go. Setting up your
 ## Checks
 
 ```bash
-node scripts/check-admin-sql.mjs   # runs every migration in a temporary database and tests the shop and admin rules
-node scripts/check-payments.mjs    # runs the payments function against a pretend Safaricom
+npm run typecheck   # TypeScript, no emit
+npm test            # every offline check in scripts/, in order
 ```
+
+The checks cover the cart, addresses, wishlist, reviews, returns, order tracking and appearance settings. `check-admin-sql.mjs` runs every migration in a throwaway in-memory Postgres and tests the shop and admin rules. `check-payments.mjs` runs the payments function against a pretend Safaricom. None of them touch the real Supabase project, and GitHub Actions runs them on every push.
 
 ---
 
